@@ -1,69 +1,62 @@
 # media-to-text
 
-*Local, browser-based audio/video to text. Drop in a recording or video, get a transcript, plus an optional timeline of scene frames and on-screen text (OCR). Everything runs on your own machine using [OpenAI Whisper](https://github.com/openai/whisper); no files are uploaded anywhere. Set up and run with `baslat.command` (macOS). The interface is in Turkish. MIT licensed.*
+Local, browser-based audio and video to text. Drop in a recording or a video and get a transcript, plus an optional timeline of scene frames and on-screen text (OCR). Everything runs on your own machine using [OpenAI Whisper](https://github.com/openai/whisper); no files are uploaded anywhere.
 
----
+The interface is available in **English** (default) and **Turkish**; switch with the EN / TR toggle at the top right. A Turkish guide is in [README.tr.md](README.tr.md). MIT licensed.
 
-# Medyadan metne
+## Setup (once, macOS)
 
-Ses veya video dosyasını (WhatsApp ses kaydı, mp4, mov, m4a, mp3, wav...) Türkçe yazıya çeviren, tarayıcıda açılan basit bir program. Video için sahne değişimlerinden kare çıkarıp ekrandaki yazıları da okuyabilir.
-Her şey bu bilgisayarda çalışır; dosyalar internete gönderilmez.
-
-## İlk kurulum (bir kez)
-
-1. Klasörü Masaüstüne koy (örnek: `~/Desktop/media-to-text`).
-2. Terminal'i aç ve şunu yapıştırıp Enter'a bas:
+1. Put the folder somewhere convenient, e.g. `~/Desktop/media-to-text`.
+2. Open Terminal and run:
    ```
-   cd ~/Desktop/media-to-text && chmod +x baslat.command && xattr -dr com.apple.quarantine .
+   cd ~/Desktop/media-to-text && chmod +x start.command && xattr -dr com.apple.quarantine .
    ```
-3. `baslat.command` dosyasına çift tıkla. Tarayıcıda program açılır.
-   (Mac "doğrulanamadı" derse: dosyaya sağ tık > Aç.)
-4. Sayfada **1. Gereklilikler** bölümü eksikleri gösterir. **Eksikleri yükle** düğmesine bas ve bekle.
-   - Homebrew yoksa sayfa, Terminal'e yapıştırılacak tek bir komut verir.
-   - Whisper için yaklaşık 1-2 GB indirilir; birkaç dakika sürer.
-   - Ekrandaki yazıyı okumak için Tesseract (isteğe bağlı) de kurulur; yalnızca video analizi içindir.
+3. Double-click `start.command`. The app opens in your browser. (If macOS says it can't be verified: right-click the file, then Open.)
+4. In **Requirements**, click **Install missing** and wait.
+   - If Homebrew is missing, the page shows the single command to paste into Terminal.
+   - Whisper downloads about 1-2 GB and takes a few minutes.
+   - Tesseract (optional) is installed too; it is only used to read on-screen text in videos.
 
-## Kullanım
+## Usage
 
-1. `baslat.command` dosyasına çift tıkla.
-2. Kayıt dosyasını kutuya sürükle ya da tıklayıp seç. Dosya yüklenince ses grafiği görünür.
-3. Kaliteyi seç, **Metne çevir** düğmesine bas.
-4. Bitince metni sayfadan kopyala ya da `.txt` / `.srt` olarak indir.
-   **Özet istemini kopyala** düğmesi, özet ve görev listesi için hazır bir istemi metinle birlikte panoya alır; Claude'a yapıştırman yeter.
-   Çıktılar program klasöründeki `ciktilar` dizininde de durur.
-   Video eklediysen **Görüntüyü de analiz et** seçeneği çıkar. Açıksa `<ad>.gorsel.md` dosyası üretilir: her sahne için kare, ekrandaki yazı ve o sırada konuşulanlar.
-5. İşin bitince sayfanın altındaki **Programı kapat** düğmesine bas.
+1. Double-click `start.command`.
+2. Drag an audio or video file into the box, or click to choose one. A waveform appears once it is uploaded.
+3. Pick the quality and the spoken language, then click **Transcribe**.
+4. When it finishes, copy the text or download `.txt` / `.srt`. Outputs are also kept in the `outputs` folder.
+   **Copy summary prompt** puts a ready-made prompt plus the transcript on the clipboard, so you can paste it into Claude for a summary and task list.
+5. When you are done, click **Quit the program** at the bottom of the page.
 
-İlk çeviride seçilen model bir kez indirilir (small ~0,5 GB, medium ~1,5 GB, turbo ~1,6 GB, large ~3 GB).
+If you add a video, an **Also analyze the video** option appears. When enabled, a `<name>.visual.md` timeline is written: for every scene, the frame, the text on screen, and what was said at that time. Frames are saved in `outputs/<name>/frames/`.
 
-## Notlar
+The first run downloads the chosen model once (small ~0.5 GB, medium ~1.5 GB, turbo ~1.6 GB, large ~3 GB).
 
-- **Süre:** Mac'te işlem işlemciyle yapılır. 1 saatlik kayıt medium ile kabaca 20-60 dakika, large ile birkaç saat sürebilir.
-  Çeviri sürerken Mac'i uyutma ve Terminal penceresini kapatma (program uykuyu kendisi engellemeye çalışır).
-- **Bozuk satırlar:** Kayıtta sessiz ya da net olmayan yerler varsa Whisper "Altyazı M.K." gibi satırlar uydurabilir ya da aynı kelimeyi tekrarlayabilir.
-  "Tekrarlayan satırları temizle" seçeneği bunları siler; temizlenmemiş metin `.ham.txt` olarak ayrıca saklanır.
-  Ses grafiğinde kaydın büyük kısmı sessizse sayfa seni uyarır.
-- **Sorun olursa:** Terminal penceresindeki yazılara ve sayfadaki "Teknik ayrıntı" bölümüne bak.
+## Notes
 
-## Klasör yapısı
+- **Speed:** On a Mac, Whisper runs on the CPU. A 1-hour recording takes roughly 20-60 minutes with medium and several hours with large. Don't let the Mac sleep or close the Terminal window (the app tries to prevent sleep itself).
+- **Junk lines:** On silent or unclear parts Whisper can invent lines such as "Altyazı M.K." or repeat a word. **Remove repeated lines** deletes them; the uncleaned text is kept as `.raw.txt`. If most of a recording is silent, the page warns you.
+- **Troubleshooting:** Check the Terminal window and the "Technical details" section on the page.
 
-- `app.py`: program (yalnızca Python'un kendi kütüphaneleri)
-- `web/index.html`: arayüz
-- `.venv/`: kurulumdan sonra oluşan Whisper ortamı
-- `ciktilar/`: metinler
+## Layout
 
-## Yol haritası
+- `app.py` - the program (Python standard library only)
+- `web/index.html` - the interface (single file, no build step; EN/TR strings live in its `I18N` object)
+- `start.command` - double-click launcher for macOS
+- `dev/` - a fake Whisper for testing without torch
+- `.venv/` - the Whisper environment, created by setup
+- `outputs/` - transcripts (and `frames/` for videos); `uploads/` - temporary uploads
 
-- **Faz 1 (bu sürüm):** Gereklilik kontrolü ve tek tıkla kurulum, dosya yükleme, Whisper ile Türkçe çeviri, ses grafiği, tekrar temizleme, `.txt` / `.srt` çıktı, geçmiş.
-- **Faz 2a (bu sürüm):** "Özet istemini kopyala" düğmesi.
-- **Faz 3a (bu sürüm):** Video desteği: sahne kareleri, ekran yazısı (OCR) ve konuşma zaman çizelgesi.
-- **Faz 3b (planlı, isteğe bağlı):** Karelerin görüntü modeliyle betimlenmesi (yerel model ya da API).
-- **Faz 2b (planlı):** Uygulama içinde özet ve görev çıkarma; model seçeneği (Claude API ya da yerel model) henüz belirlenmedi.
+## Roadmap
 
-## Gizlilik
+- **Phase 1 (done):** requirements check and one-click install, upload, transcription, waveform, cleanup, `.txt` / `.srt`, history.
+- **Phase 2a (done):** "Copy summary prompt" button.
+- **Phase 2b (planned):** in-app summary and task extraction; the engine (Claude API or a local model) is not decided yet.
+- **Phase 3a (done):** video support: scene frames, on-screen text (OCR) and a speech timeline.
+- **Phase 3b (planned, optional):** describe the frames with a vision model (local model or API).
 
-`ciktilar/` ve `yuklemeler/` klasörlerinin içeriği `.gitignore` ile repo dışında tutulur; çıkan metinler ve yüklediğin kayıtlar GitHub'a yüklenmez.
+## Privacy
 
-## Lisans
+The contents of `outputs/` and `uploads/` are excluded by `.gitignore`; your transcripts and recordings are never pushed to GitHub.
 
-MIT. Ayrıntılar için `LICENSE` dosyasına bak.
+## License
+
+MIT. See `LICENSE`.

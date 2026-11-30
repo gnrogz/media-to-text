@@ -2,10 +2,10 @@
 .venv/
 
 # Kullanıcı verisi: çıkan metinler ve yüklenen kayıtlar repoya GİRMEMELİ
-ciktilar/*
-yuklemeler/*
-!ciktilar/.keep
-!yuklemeler/.keep
+outputs/*
+uploads/*
+!outputs/.keep
+!uploads/.keep
 
 # Python / sistem
 __pycache__/

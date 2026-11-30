@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Medyadan metne: Whisper için yerel arayüz (ses ve video).
+media-to-text: a local web UI for OpenAI Whisper (audio and video).
 
-Yalnızca Python'un kendi kütüphanelerini kullanır. Sunucu sadece bu bilgisayardan
-(127.0.0.1) erişilebilir; dosyalar internete gönderilmez.
+Uses only the Python standard library. The server is reachable only from this
+computer (127.0.0.1); files are never sent anywhere.
 """
 import codecs
 import json
@@ -27,8 +27,8 @@ VENV = os.path.join(BASE, ".venv")
 IS_WIN = os.name == "nt"
 VENV_PY = (os.path.join(VENV, "Scripts", "python.exe") if IS_WIN
            else os.path.join(VENV, "bin", "python"))
-UPLOADS = os.path.join(BASE, "yuklemeler")
-OUTPUTS = os.path.join(BASE, "ciktilar")
+UPLOADS = os.path.join(BASE, "uploads")
+OUTPUTS = os.path.join(BASE, "outputs")
 START_PORT = 8765
 TOKEN = secrets.token_urlsafe(24)
 LOCK = threading.RLock()
@@ -38,7 +38,7 @@ MODELS = ("small", "medium", "turbo", "large")
 LANGS = {"tr": "Turkish", "en": "English", "de": "German", "fr": "French",
          "es": "Spanish", "ar": "Arabic", "auto": None}
 
-# Çift tıklanarak açılan uygulamalarda PATH kısadır; Homebrew yollarını ekle.
+# Apps launched by double-click get a short PATH; add the Homebrew paths.
 _parts = os.environ.get("PATH", "").split(os.pathsep)
 for _p in ("/usr/local/bin", "/opt/homebrew/sbin", "/opt/homebrew/bin"):
     if os.path.isdir(_p) and _p not in _parts:
@@ -53,8 +53,121 @@ ENV = dict(os.environ,
 
 
 # --------------------------------------------------------------------------
-# Yardımcılar
+# Helpers
 # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# Messages (UI language: "en" default, "tr")
+# --------------------------------------------------------------------------
+MSG = {
+    "en": dict(
+        py_old="3.8 or newer required", installed="installed", not_needed="not needed",
+        not_installed="not installed", ready="ready", not_created="not created yet",
+        version="version %s", installed_langs="installed (%s)",
+        n_python="Python", n_brew="Homebrew", n_ffmpeg="ffmpeg (audio and video reader)",
+        n_venv="Python environment", n_whisper="Whisper (speech recognition)",
+        n_ocr="Tesseract (reads on-screen text, optional)",
+        s_ffmpeg="Installing ffmpeg", s_venv="Preparing the environment",
+        s_whisper="Installing Whisper (may take a few minutes)",
+        s_ocr="Installing Tesseract (to read on-screen text)", s_prep="Preparing",
+        opt_failed="(optional step failed; continuing)",
+        err_step="\u201c%s\u201d failed. See the install log for details.",
+        err_incomplete="Install finished but some requirements still look missing.",
+        st_loading="Loading model", st_download="Downloading model (one time, on first use)",
+        st_running="Transcribing", st_lang="Language detected: %s",
+        st_frames="Analyzing video (scene frames)", st_ocr="Reading on-screen text (%d/%d)",
+        err_whisper="Whisper failed (code %s).", err_nooutput="Output file not found.",
+        err_frames="ffmpeg could not extract frames.",
+        note_noframes="No scene frames could be extracted from the video.",
+        note_vfail="Video analysis failed (the transcript is still ready): %s",
+        note_noocr="Tesseract is not installed, so on-screen text was not read; only scene frames "
+                   "and speech were extracted. Use \u201cInstall missing\u201d in step 1 to add it.",
+        err_busy="Another transcription is already running.",
+        err_installing="Cannot start while an installation is running.",
+        err_nofile="File not found. Please add the file again.",
+        err_badmodel="Invalid quality choice.", err_badlang="Invalid language choice.",
+        err_reqmissing="Requirements are missing. Finish step 1 first.",
+        denied="Access denied", notfound="Not found", unauth="Unauthorized request. Refresh the page.",
+        out_nf="Output not found.", folder_nf="Folder not found.", empty="The file looks empty.",
+        conn="connection lost", up_fail="Upload failed: %s",
+        unreadable="This file could not be read as audio or video. Try another file.",
+        l_raw="Download raw text", l_txt="Download text (.txt)",
+        l_srt="Download with timestamps (.srt)", l_md="Visual timeline (.md)",
+        md_title="Visual timeline: %s",
+        md_meta="Source: %s \u00b7 %d scene frames \u00b7 on-screen text (OCR): %s",
+        ocr_on="on", ocr_off="off (Tesseract not installed)",
+        md_cap="_Note: frame limit (%d) reached; no frames were extracted for the rest of the video._",
+        md_scene="Scene", md_same="_On-screen text is the same as the previous scene._",
+        md_screen="**On screen:**", md_speech="**Speech:**",
+    ),
+    "tr": dict(
+        py_old="3.8 veya \u00fcst\u00fc gerekli", installed="kurulu", not_needed="gerekmiyor",
+        not_installed="kurulu de\u011fil", ready="haz\u0131r", not_created="hen\u00fcz olu\u015fturulmad\u0131",
+        version="s\u00fcr\u00fcm %s", installed_langs="kurulu (%s)",
+        n_python="Python", n_brew="Homebrew", n_ffmpeg="ffmpeg (ses ve video okuyucu)",
+        n_venv="Program ortam\u0131", n_whisper="Whisper (konu\u015fma tan\u0131ma)",
+        n_ocr="Tesseract (ekrandaki yaz\u0131y\u0131 okur, iste\u011fe ba\u011fl\u0131)",
+        s_ffmpeg="ffmpeg kuruluyor", s_venv="Program ortam\u0131 haz\u0131rlan\u0131yor",
+        s_whisper="Whisper kuruluyor (birka\u00e7 dakika s\u00fcrebilir)",
+        s_ocr="Tesseract kuruluyor (ekrandaki yaz\u0131y\u0131 okumak i\u00e7in)", s_prep="Haz\u0131rlan\u0131yor",
+        opt_failed="(iste\u011fe ba\u011fl\u0131 ad\u0131m ba\u015far\u0131s\u0131z; devam ediliyor)",
+        err_step="\u201c%s\u201d ad\u0131m\u0131 hata verdi. Ayr\u0131nt\u0131lar i\u00e7in kurulum g\u00fcnl\u00fc\u011f\u00fcne bak.",
+        err_incomplete="Kurulum bitti ama baz\u0131 gereklilikler h\u00e2l\u00e2 eksik g\u00f6r\u00fcn\u00fcyor.",
+        st_loading="Model y\u00fckleniyor", st_download="Model indiriliyor (ilk kullan\u0131mda bir kez)",
+        st_running="\u00c7eviriliyor", st_lang="Dil alg\u0131land\u0131: %s",
+        st_frames="G\u00f6r\u00fcnt\u00fc inceleniyor (sahne framesi)", st_ocr="Ekrandaki yaz\u0131 okunuyor (%d/%d)",
+        err_whisper="Whisper hata verdi (kod %s).", err_nooutput="\u00c7\u0131kt\u0131 dosyas\u0131 bulunamad\u0131.",
+        err_frames="ffmpeg kare \u00e7\u0131karamad\u0131.",
+        note_noframes="Videoda sahne karesi \u00e7\u0131kar\u0131lamad\u0131.",
+        note_vfail="G\u00f6r\u00fcnt\u00fc analizi tamamlanamad\u0131 (metin yine de haz\u0131r): %s",
+        note_noocr="Tesseract kurulu olmad\u0131\u011f\u0131 i\u00e7in ekrandaki yaz\u0131 okunmad\u0131; yaln\u0131zca sahne framesi "
+                   "ve konu\u015fma \u00e7\u0131kar\u0131ld\u0131. Kurmak i\u00e7in 1. ad\u0131mdaki \u201cEksikleri y\u00fckle\u201dyi kullan.",
+        err_busy="\u015eu an ba\u015fka bir \u00e7eviri s\u00fcr\u00fcyor.",
+        err_installing="Kurulum s\u00fcrerken \u00e7eviri ba\u015flat\u0131lamaz.",
+        err_nofile="Dosya bulunamad\u0131. L\u00fctfen dosyay\u0131 yeniden ekle.",
+        err_badmodel="Ge\u00e7ersiz kalite se\u00e7imi.", err_badlang="Ge\u00e7ersiz dil se\u00e7imi.",
+        err_reqmissing="Gereklilikler eksik. \u00d6nce 1. ad\u0131m\u0131 tamamla.",
+        denied="Eri\u015fim reddedildi", notfound="Bulunamad\u0131", unauth="Yetkisiz istek. Sayfay\u0131 yenile.",
+        out_nf="\u00c7\u0131kt\u0131 bulunamad\u0131.", folder_nf="Klas\u00f6r bulunamad\u0131.", empty="Dosya bo\u015f g\u00f6r\u00fcn\u00fcyor.",
+        conn="ba\u011flant\u0131 kesildi", up_fail="Y\u00fckleme tamamlanamad\u0131: %s",
+        unreadable="Bu dosya ses ya da video olarak okunamad\u0131. Ba\u015fka bir dosya dene.",
+        l_raw="Ham metni indir", l_txt="Metni indir (.txt)",
+        l_srt="Zaman damgal\u0131 indir (.srt)", l_md="G\u00f6rsel zaman \u00e7izelgesi (.md)",
+        md_title="G\u00f6rsel zaman \u00e7izelgesi: %s",
+        md_meta="Kaynak: %s \u00b7 %d sahne karesi \u00b7 ekran yaz\u0131s\u0131 (OCR): %s",
+        ocr_on="a\u00e7\u0131k", ocr_off="kapal\u0131 (Tesseract kurulu de\u011fil)",
+        md_cap="_Not: Kare s\u0131n\u0131r\u0131na (%d) ula\u015f\u0131ld\u0131; videonun sonraki b\u00f6l\u00fcmleri i\u00e7in kare \u00e7\u0131kar\u0131lmad\u0131._",
+        md_scene="Sahne", md_same="_Ekrandaki yaz\u0131 \u00f6nceki sahneyle ayn\u0131._",
+        md_screen="**Ekranda yazan:**", md_speech="**Konu\u015fma:**",
+    ),
+}
+
+
+class M(object):
+    """A translatable message: key + args. Rendered per request language."""
+    def __init__(self, key, *args):
+        self.key, self.args = key, args
+
+
+def T(ui, key, *args):
+    d = MSG.get(ui) or MSG["en"]
+    s = d.get(key) or MSG["en"][key]
+    return s % args if args else s
+
+
+def rm(x, ui):
+    """Render a stored message (M, plain string or None) in the given language."""
+    if isinstance(x, M):
+        return T(ui, x.key, *[rm(a, ui) if isinstance(a, M) else a for a in x.args])
+    return x
+
+
+class UserError(Exception):
+    """An error whose text is shown to the user, in their language."""
+    def __init__(self, key, *args):
+        Exception.__init__(self, key)
+        self.msg = M(key, *args)
+
+
 def run_quiet(cmd, timeout=30):
     try:
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -65,8 +178,8 @@ def run_quiet(cmd, timeout=30):
 
 
 def iter_lines(proc):
-    """Alt sürecin çıktısını hem \\n hem \\r'ye göre satırlara böler
-    (pip ve tqdm ilerleme çubukları \\r kullanır)."""
+    """Split a child process's output on both \\n and \\r
+    (pip and tqdm progress bars use \\r)."""
     dec = codecs.getincrementaldecoder("utf-8")("replace")
     buf = ""
     fd = proc.stdout.fileno()
@@ -104,7 +217,7 @@ def unique_dir(parent, name):
 
 
 def probe(path):
-    """(okunabildi_mi, süre_sn)"""
+    """(readable, duration_seconds)"""
     if not shutil.which("ffprobe"):
         return True, None
     rc, out = run_quiet(["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -118,7 +231,7 @@ def probe(path):
 
 
 def has_video(path):
-    """Dosyada gerçek bir görüntü akışı var mı? (mp3 kapak resmi sayılmaz)"""
+    """Does the file have a real video stream? (mp3 cover art does not count)"""
     if not shutil.which("ffprobe"):
         return False
     rc, out = run_quiet(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -130,7 +243,7 @@ def has_video(path):
 
 
 def ocr_langs():
-    """Tesseract için kullanılacak dil dizisi ('tur+eng' / 'eng') ya da None."""
+    """Language string for Tesseract ('tur+eng' / 'eng') or None."""
     t = shutil.which("tesseract")
     if not t:
         return None
@@ -143,40 +256,40 @@ def ocr_langs():
 # --------------------------------------------------------------------------
 # Gereklilikler ve kurulum
 # --------------------------------------------------------------------------
-def check_requirements():
+def check_requirements(ui="en"):
     items = []
     py_ok = sys.version_info >= (3, 8)
-    items.append(dict(id="python", name="Python", ok=py_ok,
+    items.append(dict(id="python", name=T(ui, "n_python"), ok=py_ok,
                       detail=("%d.%d.%d" % sys.version_info[:3]) if py_ok
-                      else "3.8 veya üstü gerekli"))
+                      else T(ui, "py_old")))
     ffmpeg_ok = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
     brew = shutil.which("brew")
-    items.append(dict(id="brew", name="Homebrew", ok=bool(brew) or ffmpeg_ok,
-                      detail="kurulu" if brew else ("gerekmiyor" if ffmpeg_ok else "kurulu değil")))
-    items.append(dict(id="ffmpeg", name="ffmpeg (ses ve video okuyucu)", ok=ffmpeg_ok,
-                      detail="kurulu" if ffmpeg_ok else "kurulu değil"))
+    items.append(dict(id="brew", name=T(ui, "n_brew"), ok=bool(brew) or ffmpeg_ok,
+                      detail=T(ui, "installed") if brew else
+                      (T(ui, "not_needed") if ffmpeg_ok else T(ui, "not_installed"))))
+    items.append(dict(id="ffmpeg", name=T(ui, "n_ffmpeg"), ok=ffmpeg_ok,
+                      detail=T(ui, "installed") if ffmpeg_ok else T(ui, "not_installed")))
     venv_ok = os.path.exists(VENV_PY)
-    items.append(dict(id="venv", name="Program ortamı", ok=venv_ok,
-                      detail="hazır" if venv_ok else "henüz oluşturulmadı"))
-    wh_ok, wh_detail = False, "kurulu değil"
+    items.append(dict(id="venv", name=T(ui, "n_venv"), ok=venv_ok,
+                      detail=T(ui, "ready") if venv_ok else T(ui, "not_created")))
+    wh_ok, wh_detail = False, T(ui, "not_installed")
     if venv_ok:
         rc, out = run_quiet([VENV_PY, "-c",
                              "import importlib.metadata as m; print(m.version('openai-whisper'))"], 30)
         if rc == 0 and out:
-            wh_ok, wh_detail = True, "sürüm " + out.splitlines()[-1]
-    items.append(dict(id="whisper", name="Whisper (konuşma tanıma)", ok=wh_ok, detail=wh_detail))
+            wh_ok, wh_detail = True, T(ui, "version", out.splitlines()[-1])
+    items.append(dict(id="whisper", name=T(ui, "n_whisper"), ok=wh_ok, detail=wh_detail))
     all_ok = all(i["ok"] for i in items)
     ocr = ocr_langs()
-    items.append(dict(id="ocr", name="Tesseract (ekrandaki yazıyı okur, isteğe bağlı)", ok=bool(ocr),
-                      optional=True,
-                      detail=("kurulu (" + ocr + ")") if ocr else "kurulu değil"))
+    items.append(dict(id="ocr", name=T(ui, "n_ocr"), ok=bool(ocr), optional=True,
+                      detail=T(ui, "installed_langs", ocr) if ocr else T(ui, "not_installed")))
     needs_brew = (not ffmpeg_ok) and (not brew)
     ocr_missing = (not ocr) and bool(brew)
     return dict(items=items, ok=all_ok, needs_brew=needs_brew, ocr_missing=ocr_missing,
                 can_install=((not all_ok) or ocr_missing) and py_ok and not needs_brew)
 
 
-INSTALL = dict(running=False, done=False, error=None, step="", step_no=0, step_total=0, log=[])
+INSTALL = dict(running=False, done=False, error=None, step="", step_no=0, step_total=0, log=[], ui="en")
 
 
 def _ilog(line):
@@ -196,16 +309,16 @@ def _stream(cmd):
 
 def do_install():
     try:
-        steps = []  # (başlık, komut, isteğe_bağlı)
+        steps = []  # (title, command, optional)
         if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-            steps.append(("ffmpeg kuruluyor", ["brew", "install", "ffmpeg"], False))
+            steps.append((M("s_ffmpeg"), ["brew", "install", "ffmpeg"], False))
         if not os.path.exists(VENV_PY):
-            steps.append(("Program ortamı hazırlanıyor", [sys.executable, "-m", "venv", VENV], False))
-        steps.append(("Whisper kuruluyor (birkaç dakika sürebilir)",
+            steps.append((M("s_venv"), [sys.executable, "-m", "venv", VENV], False))
+        steps.append((M("s_whisper"),
                       [VENV_PY, "-m", "pip", "install", "--upgrade", "--progress-bar", "off",
                        "pip", "openai-whisper"], False))
         if not ocr_langs() and shutil.which("brew"):
-            steps.append(("Tesseract kuruluyor (ekrandaki yazıyı okumak için)",
+            steps.append((M("s_ocr"),
                           ["brew", "install", "tesseract", "tesseract-lang"], True))
         with LOCK:
             INSTALL["step_total"] = len(steps)
@@ -214,14 +327,17 @@ def do_install():
                 INSTALL["step"], INSTALL["step_no"] = title, i
             rc = _stream(cmd)
             if rc != 0 and optional:
-                _ilog("(isteğe bağlı adım başarısız; devam ediliyor)")
+                _ilog(T(INSTALL["ui"], "opt_failed"))
             elif rc != 0:
-                raise RuntimeError("“%s” adımı hata verdi. Ayrıntılar için kurulum günlüğüne bak." % title)
+                raise UserError("err_step", title)
         res = check_requirements()
         if not res["ok"]:
-            raise RuntimeError("Kurulum bitti ama bazı gereklilikler hâlâ eksik görünüyor.")
+            raise UserError("err_incomplete")
         with LOCK:
             INSTALL["done"] = True
+    except UserError as e:
+        with LOCK:
+            INSTALL["error"] = e.msg
     except Exception as e:  # noqa
         with LOCK:
             INSTALL["error"] = str(e)
@@ -230,31 +346,33 @@ def do_install():
             INSTALL["running"] = False
 
 
-def start_install():
+def start_install(ui="en"):
     with LOCK:
         if INSTALL["running"]:
             return
-        INSTALL.update(running=True, done=False, error=None, step="Hazırlanıyor", step_no=0,
-                       step_total=0, log=[])
+        INSTALL.update(running=True, done=False, error=None, step=M("s_prep"), step_no=0,
+                       step_total=0, log=[], ui=ui)
     threading.Thread(target=do_install, daemon=True).start()
 
 
-def install_state():
+def install_state(ui="en"):
     with LOCK:
         d = dict(INSTALL)
         d["log"] = list(INSTALL["log"][-40:])
+        d["step"], d["error"] = rm(INSTALL["step"], ui), rm(INSTALL["error"], ui)
+        d.pop("ui", None)
         return d
 
 
 # --------------------------------------------------------------------------
-# Yüklemeler ve ses dalgası
+# Uploads and waveform
 # --------------------------------------------------------------------------
 UPLOAD_REG = {}   # id -> dict(path, dir, name, size, duration, wave, video)
 WAVE_BARS = 140
 
 
 def compute_wave(path):
-    """100 ms'lik ses seviyelerini okuyup WAVE_BARS çubuğa indirir. Başarısızsa None."""
+    """Read 100 ms audio levels and reduce them to WAVE_BARS bars. None on failure."""
     if not shutil.which("ffmpeg"):
         return None
     cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-vn", "-af",
@@ -304,7 +422,7 @@ def drop_upload(uid):
 
 
 # --------------------------------------------------------------------------
-# Çeviri işi
+# Transcription job
 # --------------------------------------------------------------------------
 JOB = None
 SEG_RE = re.compile(r"^\[((?:\d+:)?\d{1,2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{3})\]\s*(.*)$")
@@ -312,7 +430,7 @@ DL_RE = re.compile(r"(\d{1,3})%\|")
 JUNK_RES = [re.compile(p, re.I) for p in
             (r"^altyaz[ıi]\s*m\.?\s?k\.?$", r"^m\.\s?k\.?$", r"^altyaz[ıi]\.?$")]
 ACTIVE = ("starting", "downloading", "running", "analyzing")
-SCENE_THRESHOLD = 0.2   # ffmpeg sahne değişimi eşiği (düşük = daha çok kare)
+SCENE_THRESHOLD = 0.2   # ffmpeg scene-change threshold (lower = more frames)
 MAX_FRAMES = 240
 SRT_RE = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d+):(\d{2}):(\d{2})[,.](\d{3})")
 
@@ -330,8 +448,8 @@ def _norm(s):
 
 
 def clean_transcript(text):
-    """Bilinen 'Altyazı M.K.' kalıntılarını siler ve art arda 4+ kez tekrar eden
-    aynı satırları tek satıra indirir. (temiz_metin, silinen_satır_sayısı)"""
+    """Remove known "Altyazı M.K." subtitle-credit junk and collapse runs of 4+
+    identical lines into one. (clean_text, removed_line_count)"""
     lines = text.split("\n")
     kept, removed = [], 0
     for ln in lines:
@@ -356,24 +474,24 @@ def clean_transcript(text):
 
 
 def file_sort_key(f):
-    return (2 if f.endswith(".ham.txt") else 1 if f.endswith((".srt", ".gorsel.md")) else 0, f)
+    return (2 if f.endswith(".raw.txt") else 1 if f.endswith((".srt", ".visual.md")) else 0, f)
 
 
 def list_files(d):
-    """Klasördeki dosyalar (alt klasörler, örn. kareler/, hariç)."""
+    """Files in the folder (subfolders such as frames/ excluded)."""
     return sorted((f for f in os.listdir(d) if os.path.isfile(os.path.join(d, f))),
                   key=file_sort_key)
 
 
-def file_label(f):
-    if f.endswith(".ham.txt"):
-        return "Ham metni indir"
+def file_label(f, ui="en"):
+    if f.endswith(".raw.txt"):
+        return T(ui, "l_raw")
     if f.endswith(".txt"):
-        return "Metni indir (.txt)"
+        return T(ui, "l_txt")
     if f.endswith(".srt"):
-        return "Zaman damgalı indir (.srt)"
-    if f.endswith(".gorsel.md"):
-        return "Görsel zaman çizelgesi (.md)"
+        return T(ui, "l_srt")
+    if f.endswith(".visual.md"):
+        return T(ui, "l_md")
     return f
 
 
@@ -384,7 +502,7 @@ def _job_log(j, line):
 
 
 # --------------------------------------------------------------------------
-# Görüntü analizi: sahne kareleri + ekrandaki yazı (OCR) + konuşma zaman çizelgesi
+# Video analysis: scene frames + on-screen text (OCR) + speech timeline
 # --------------------------------------------------------------------------
 class Cancelled(Exception):
     pass
@@ -416,11 +534,11 @@ def parse_srt(path):
 
 
 def extract_frames(j, path, frames_dir):
-    """Sahne değişimlerinde kare çıkarır. [(saniye, dosya_adı)] döner."""
+    """Extract a frame at each scene change. Returns [(seconds, file_name)]."""
     os.makedirs(frames_dir)
     vf = ("select='eq(n,0)+gt(scene,%s)',showinfo,scale='min(1280,iw)':-2" % SCENE_THRESHOLD)
     times, rc = [], 1
-    for vs in (["-fps_mode", "vfr"], ["-vsync", "vfr"]):  # eski ffmpeg için yedek
+    for vs in (["-fps_mode", "vfr"], ["-vsync", "vfr"]):  # fallback for old ffmpeg
         cmd = ["ffmpeg", "-v", "info", "-nostdin", "-i", path, "-an", "-vf", vf] + vs + \
               ["-frames:v", str(MAX_FRAMES), "-q:v", "4", os.path.join(frames_dir, "%04d.jpg")]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -442,13 +560,13 @@ def extract_frames(j, path, frames_dir):
         if rc == 0 or not any("ption" in t for t in tail):
             break
     if rc != 0:
-        raise RuntimeError("ffmpeg kare çıkaramadı.")
+        raise UserError("err_frames")
     files = sorted(f for f in os.listdir(frames_dir) if f.endswith(".jpg"))
     return list(zip(times, files))[:len(files)]
 
 
 def ocr_frame(frames_dir, fname, langs):
-    try:  # stderr ("Estimating resolution...") metne karışmasın
+    try:  # keep stderr ("Estimating resolution...") out of the text
         r = subprocess.run([shutil.which("tesseract"), os.path.join(frames_dir, fname), "stdout",
                             "-l", langs, "--dpi", "150"], stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=90, env=ENV)
@@ -464,14 +582,14 @@ def ocr_frame(frames_dir, fname, langs):
 
 
 def run_visual(j, up, out_dir, stem):
-    """.gorsel.md üretir. Kullanıcıya gösterilecek kısa bir not döner (ya da None)."""
+    """Write <name>.visual.md. Returns a short user-facing note (or None)."""
     with LOCK:
-        j["status"], j["status_text"], j["vis_pct"] = "analyzing", "Görüntü inceleniyor (sahne kareleri)", 0.0
-    frames_dir = os.path.join(out_dir, "kareler")
+        j["status"], j["status_text"], j["vis_pct"] = "analyzing", M("st_frames"), 0.0
+    frames_dir = os.path.join(out_dir, "frames")
     frames = extract_frames(j, up["path"], frames_dir)
     if not frames:
         shutil.rmtree(frames_dir, ignore_errors=True)
-        return "Videoda sahne karesi çıkarılamadı."
+        return M("note_noframes")
     langs = ocr_langs()
     import difflib
     scenes, prev = [], ""
@@ -481,7 +599,7 @@ def run_visual(j, up, out_dir, stem):
         with LOCK:
             j["vis_pct"] = i / float(len(frames))
             if langs:
-                j["status_text"] = "Ekrandaki yazı okunuyor (%d/%d)" % (i + 1, len(frames))
+                j["status_text"] = M("st_ocr", i + 1, len(frames))
         text = ocr_frame(frames_dir, fn, langs) if langs else ""
         same = bool(text and prev and difflib.SequenceMatcher(None, prev, text).ratio() >= 0.9)
         if text:
@@ -491,29 +609,28 @@ def run_visual(j, up, out_dir, stem):
     srt = os.path.join(out_dir, stem + ".srt")
     if os.path.exists(srt):
         segs = parse_srt(srt)
-        if j.get("clean"):  # metin temizliğiyle aynı kurallar
+        if j.get("clean"):  # same rules as the text cleanup
             segs = [g for g in segs if not any(r.match(g[2].strip()) for r in JUNK_RES)]
             segs = [g for k, g in enumerate(segs) if k == 0 or _norm(g[2]) != _norm(segs[k - 1][2])]
-    md = ["# Görsel zaman çizelgesi: %s" % stem, "",
-          "Kaynak: %s · %d sahne karesi · ekran yazısı (OCR): %s" %
-          (up["name"], len(scenes), "açık" if langs else "kapalı (Tesseract kurulu değil)"), ""]
+    ui = j.get("ui", "en")
+    md = ["# " + T(ui, "md_title", stem), "",
+          T(ui, "md_meta", up["name"], len(scenes), T(ui, "ocr_on" if langs else "ocr_off")), ""]
     if len(scenes) >= MAX_FRAMES:
-        md += ["_Not: Kare sınırına (%d) ulaşıldı; videonun sonraki bölümleri için kare çıkarılmadı._" % MAX_FRAMES, ""]
+        md += [T(ui, "md_cap", MAX_FRAMES), ""]
     for i, sc in enumerate(scenes):
         end = scenes[i + 1]["t"] if i + 1 < len(scenes) else float("inf")
-        md += ["## %s · Sahne %d" % (_mmss(sc["t"]), i + 1), "",
-               "![Sahne %d](kareler/%s)" % (i + 1, sc["file"]), ""]
+        md += ["## %s \u00b7 %s %d" % (_mmss(sc["t"]), T(ui, "md_scene"), i + 1), "",
+               "![%s %d](frames/%s)" % (T(ui, "md_scene"), i + 1, sc["file"]), ""]
         if sc["same"]:
-            md += ["_Ekrandaki yazı önceki sahneyle aynı._", ""]
+            md += [T(ui, "md_same"), ""]
         elif sc["text"]:
-            md += ["**Ekranda yazan:**", ""] + ["> " + l for l in sc["text"].splitlines()] + [""]
+            md += [T(ui, "md_screen"), ""] + ["> " + l for l in sc["text"].splitlines()] + [""]
         mine = [g for g in segs if (g[0] >= sc["t"] or i == 0) and g[0] < end]
         if mine:
-            md += ["**Konuşma:**", ""] + ["- [%s] %s" % (_mmss(g[0]), g[2]) for g in mine] + [""]
-    with open(os.path.join(out_dir, stem + ".gorsel.md"), "w", encoding="utf-8") as f:
+            md += [T(ui, "md_speech"), ""] + ["- [%s] %s" % (_mmss(g[0]), g[2]) for g in mine] + [""]
+    with open(os.path.join(out_dir, stem + ".visual.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(md))
-    return None if langs else ("Tesseract kurulu olmadığı için ekrandaki yazı okunmadı; yalnızca sahne kareleri "
-                               "ve konuşma çıkarıldı. Kurmak için 1. adımdaki “Eksikleri yükle”yi kullan.")
+    return None if langs else M("note_noocr")
 
 
 def run_job(j, up):
@@ -533,7 +650,7 @@ def run_job(j, up):
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 bufsize=0, env=ENV, cwd=BASE)
         j["proc"] = proc
-        if shutil.which("caffeinate"):  # Mac uyumasın
+        if shutil.which("caffeinate"):  # keep the Mac awake
             try:
                 subprocess.Popen(["caffeinate", "-i", "-w", str(proc.pid)])
             except Exception:  # noqa
@@ -544,7 +661,7 @@ def run_job(j, up):
                 if m:
                     start, end, txt = _ts(m.group(1)), _ts(m.group(2)), m.group(3)
                     if j["status"] != "running":
-                        j["status"], j["status_text"], j["dl_pct"] = "running", "Çeviriliyor", None
+                        j["status"], j["status_text"], j["dl_pct"] = "running", M("st_running"), None
                         j["t_first"] = time.time()
                     j["pos"] = max(j["pos"], end)
                     j["preview"].append(txt)
@@ -554,11 +671,11 @@ def run_job(j, up):
             if dm and ("iB" in line or "MB" in line or "GB" in line) and j["status"] != "running":
                 with LOCK:
                     j["status"], j["dl_pct"] = "downloading", int(dm.group(1))
-                    j["status_text"] = "Model indiriliyor (ilk kullanımda bir kez)"
+                    j["status_text"] = M("st_download")
                 continue
             if line.lower().startswith("detected language"):
                 with LOCK:
-                    j["status_text"] = "Dil algılandı: " + line.split(":", 1)[-1].strip()
+                    j["status_text"] = M("st_lang", line.split(":", 1)[-1].strip())
             _job_log(j, line)
         rc = proc.wait()
         if j.get("cancel"):
@@ -568,21 +685,21 @@ def run_job(j, up):
             return
         if rc != 0:
             shutil.rmtree(out_dir, ignore_errors=True)
-            raise RuntimeError("Whisper hata verdi (kod %s)." % rc)
+            raise UserError("err_whisper", rc)
         for ext in (".json", ".tsv", ".vtt"):
             p = os.path.join(out_dir, stem + ext)
             if os.path.exists(p):
                 os.remove(p)
         txt_path = os.path.join(out_dir, stem + ".txt")
         if not os.path.exists(txt_path):
-            raise RuntimeError("Çıktı dosyası bulunamadı.")
+            raise UserError("err_nooutput")
         with open(txt_path, encoding="utf-8") as f:
             raw = f.read()
         text, removed = raw, 0
         if j.get("clean"):
             text, removed = clean_transcript(raw)
             if removed:
-                with open(os.path.join(out_dir, stem + ".ham.txt"), "w", encoding="utf-8") as f:
+                with open(os.path.join(out_dir, stem + ".raw.txt"), "w", encoding="utf-8") as f:
                     f.write(raw)
                 with open(txt_path, "w", encoding="utf-8") as f:
                     f.write(text)
@@ -592,8 +709,8 @@ def run_job(j, up):
             except Cancelled:
                 raise
             except Exception as e:  # noqa
-                j["visual_note"] = "Görüntü analizi tamamlanamadı (metin yine de hazır): %s" % e
-        files = [dict(name=f, label=file_label(f)) for f in list_files(out_dir)]
+                j["visual_note"] = M("note_vfail", e.msg if isinstance(e, UserError) else str(e))
+        files = list_files(out_dir)
         with LOCK:
             j.update(status="done", text=text[:3000000], removed=removed, files=files,
                      pos=j.get("duration") or j["pos"], ended=time.time())
@@ -605,33 +722,33 @@ def run_job(j, up):
             if j.get("cancel"):
                 j["status"], j["folder"] = "cancelled", None
             else:
-                j["status"], j["error"] = "error", str(e)
+                j["status"], j["error"] = "error", (e.msg if isinstance(e, UserError) else str(e))
     finally:
         with LOCK:
             j["ended"] = j.get("ended") or time.time()
             j["proc"] = None
 
 
-def start_job(uid, model, lang, clean, visual=False):
+def start_job(uid, model, lang, clean, visual=False, ui="en"):
     global JOB
     with LOCK:
         if JOB and JOB["status"] in ACTIVE:
-            raise ValueError("Şu an başka bir çeviri sürüyor.")
+            raise UserError("err_busy")
         if INSTALL["running"]:
-            raise ValueError("Kurulum sürerken çeviri başlatılamaz.")
+            raise UserError("err_installing")
         up = UPLOAD_REG.get(uid)
         if not up:
-            raise ValueError("Dosya bulunamadı. Lütfen dosyayı yeniden ekle.")
+            raise UserError("err_nofile")
         if model not in MODELS:
-            raise ValueError("Geçersiz kalite seçimi.")
+            raise UserError("err_badmodel")
         if lang not in LANGS:
-            raise ValueError("Geçersiz dil seçimi.")
-    if not check_requirements()["ok"]:
-        raise ValueError("Gereklilikler eksik. Önce 1. adımı tamamla.")
+            raise UserError("err_badlang")
+    if not check_requirements(ui)["ok"]:
+        raise UserError("err_reqmissing")
     j = dict(id=secrets.token_hex(4), upload_id=uid, status="starting", file=up["name"],
-             model=model, lang=lang, clean=bool(clean), visual=bool(visual and up.get("video")),
+             model=model, lang=lang, ui=ui, clean=bool(clean), visual=bool(visual and up.get("video")),
              vis_pct=0.0, visual_note=None, started=time.time(), t_first=None,
-             duration=up["duration"], pos=0.0, status_text="Model yükleniyor", dl_pct=None,
+             duration=up["duration"], pos=0.0, status_text=M("st_loading"), dl_pct=None,
              preview=[], log=[], folder=None, files=[], text=None, removed=0, error=None,
              cancel=False, proc=None, ended=None)
     with LOCK:
@@ -653,7 +770,7 @@ def cancel_job():
             pass
 
 
-def job_state():
+def job_state(ui="en"):
     with LOCK:
         j = JOB
         if not j:
@@ -663,6 +780,10 @@ def job_state():
                                     "status_text", "dl_pct", "duration", "pos", "error",
                                     "folder", "files", "removed", "visual", "visual_note")}
         d["elapsed"] = (j.get("ended") or now) - j["started"]
+        d["status_text"] = rm(j["status_text"], ui)
+        d["error"] = rm(j["error"], ui)
+        d["visual_note"] = rm(j.get("visual_note"), ui)
+        d["files"] = [dict(name=f, label=file_label(f, ui)) for f in (j["files"] or [])]
         prog = None
         if j.get("duration"):
             prog = min(1.0, j["pos"] / j["duration"])
@@ -683,7 +804,7 @@ def job_state():
         return dict(job=d)
 
 
-def list_history():
+def list_history(ui="en"):
     items = []
     if not os.path.isdir(OUTPUTS):
         return items
@@ -692,12 +813,12 @@ def list_history():
         if not os.path.isdir(d):
             continue
         files = list_files(d)
-        txt = [f for f in files if f.endswith(".txt") and not f.endswith(".ham.txt")]
+        txt = [f for f in files if f.endswith(".txt") and not f.endswith(".raw.txt")]
         if not txt:
             continue
         mt = max(os.path.getmtime(os.path.join(d, f)) for f in files)
         items.append(dict(folder=name, title=os.path.splitext(txt[0])[0], mtime=mt,
-                          files=[dict(name=f, label=file_label(f)) for f in files]))
+                          files=[dict(name=f, label=file_label(f, ui)) for f in files]))
     items.sort(key=lambda x: x["mtime"], reverse=True)
     return items[:30]
 
@@ -736,7 +857,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    # -- yardımcılar
+    # -- helpers
+    ui = "en"
+
+    def _ui(self):
+        return "tr" if (self.headers.get("X-Lang") or "").lower().startswith("tr") else "en"
+
     def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
@@ -753,7 +879,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False))
 
     def _err(self, msg, code=400):
-        self._json(dict(error=msg), code)
+        self._json(dict(error=rm(msg, self.ui)), code)
 
     def _host_ok(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
@@ -770,8 +896,9 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- GET
     def do_GET(self):
+        self.ui = self._ui()
         if not self._host_ok():
-            return self._send(403, "Erişim reddedildi", "text/plain; charset=utf-8")
+            return self._send(403, T(self.ui, "denied"), "text/plain; charset=utf-8")
         u = urllib.parse.urlparse(self.path)
         path, q = u.path, urllib.parse.parse_qs(u.query)
         if path in ("/", "/index.html"):
@@ -779,13 +906,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ping":
             return self._json(dict(app=APP_NAME))
         if path == "/api/check":
-            return self._json(check_requirements())
+            return self._json(check_requirements(self.ui))
         if path == "/api/install":
-            return self._json(install_state())
+            return self._json(install_state(self.ui))
         if path == "/api/job":
-            return self._json(job_state())
+            return self._json(job_state(self.ui))
         if path == "/api/history":
-            return self._json(dict(items=list_history()))
+            return self._json(dict(items=list_history(self.ui)))
         if path == "/api/wave":
             with LOCK:
                 up = UPLOAD_REG.get((q.get("id") or [""])[0])
@@ -799,21 +926,21 @@ class Handler(BaseHTTPRequestHandler):
             folder = (q.get("folder") or [""])[0]
             d = safe_out_path(folder)
             if not d or not os.path.isdir(d):
-                return self._err("Çıktı bulunamadı.", 404)
+                return self._err(M("out_nf"), 404)
             files = list_files(d)
-            txt = [f for f in files if f.endswith(".txt") and not f.endswith(".ham.txt")]
+            txt = [f for f in files if f.endswith(".txt") and not f.endswith(".raw.txt")]
             text = ""
             if txt:
                 with open(os.path.join(d, txt[0]), encoding="utf-8") as f:
                     text = f.read(3000000)
             return self._json(dict(folder=folder, text=text,
-                                   files=[dict(name=f, label=file_label(f)) for f in files]))
+                                   files=[dict(name=f, label=file_label(f, self.ui)) for f in files]))
         if path.startswith("/download/"):
             rest = urllib.parse.unquote(path[len("/download/"):])
             folder, _, fname = rest.partition("/")
             p = safe_out_path(folder, fname)
             if not p or not os.path.isfile(p):
-                return self._send(404, "Bulunamadı", "text/plain; charset=utf-8")
+                return self._send(404, T(self.ui, "notfound"), "text/plain; charset=utf-8")
             with open(p, "rb") as f:
                 data = f.read()
             ctype = ("application/x-subrip; charset=utf-8" if p.endswith(".srt")
@@ -822,14 +949,15 @@ class Handler(BaseHTTPRequestHandler):
                      else "text/plain; charset=utf-8")
             disp = "attachment; filename*=UTF-8''" + urllib.parse.quote(fname)
             return self._send(200, data, ctype, {"Content-Disposition": disp})
-        return self._send(404, "Bulunamadı", "text/plain; charset=utf-8")
+        return self._send(404, T(self.ui, "notfound"), "text/plain; charset=utf-8")
 
     # -- POST
     def do_POST(self):
+        self.ui = self._ui()
         if not self._host_ok():
-            return self._send(403, "Erişim reddedildi", "text/plain; charset=utf-8")
+            return self._send(403, T(self.ui, "denied"), "text/plain; charset=utf-8")
         if self.headers.get("X-Token") != TOKEN:
-            return self._err("Yetkisiz istek. Sayfayı yenile.", 403)
+            return self._err(M("unauth"), 403)
         u = urllib.parse.urlparse(self.path)
         path, q = u.path, urllib.parse.parse_qs(u.query)
 
@@ -837,8 +965,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._upload(q)
         body = self._body_json()
         if path == "/api/install":
-            start_install()
-            return self._json(install_state())
+            start_install(self.ui)
+            return self._json(install_state(self.ui))
         if path == "/api/discard":
             drop_upload(str(body.get("id", "")))
             return self._json(dict(ok=True))
@@ -846,10 +974,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 start_job(str(body.get("id", "")), str(body.get("model", "medium")),
                           str(body.get("lang", "tr")), body.get("clean", True),
-                          body.get("visual", False))
-            except ValueError as e:
-                return self._err(str(e), 409)
-            return self._json(job_state())
+                          body.get("visual", False), self.ui)
+            except UserError as e:
+                return self._err(e.msg, 409)
+            return self._json(job_state(self.ui))
         if path == "/api/cancel":
             cancel_job()
             return self._json(dict(ok=True))
@@ -863,20 +991,20 @@ class Handler(BaseHTTPRequestHandler):
             folder = str(body.get("folder", ""))
             p = safe_out_path(folder) if folder else os.path.realpath(OUTPUTS)
             if not p or not os.path.exists(p):
-                return self._err("Klasör bulunamadı.", 404)
+                return self._err(M("folder_nf"), 404)
             return self._json(dict(ok=reveal(p)))
         if path == "/api/quit":
             self._json(dict(ok=True))
             cancel_job()
             threading.Thread(target=lambda: (time.sleep(0.4), SERVER.shutdown()), daemon=True).start()
             return
-        return self._err("Bulunamadı", 404)
+        return self._err(M("notfound"), 404)
 
     def _upload(self, q):
         name = safe_name((q.get("name") or [""])[0])
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0:
-            return self._err("Dosya boş görünüyor.")
+            return self._err(M("empty"))
         uid = secrets.token_hex(6)
         d = os.path.join(UPLOADS, uid)
         os.makedirs(d)
@@ -887,17 +1015,17 @@ class Handler(BaseHTTPRequestHandler):
                 while remaining > 0:
                     chunk = self.rfile.read(min(1 << 20, remaining))
                     if not chunk:
-                        raise IOError("bağlantı kesildi")
+                        raise IOError(T(self.ui, "conn"))
                     f.write(chunk)
                     remaining -= len(chunk)
         except Exception as e:  # noqa
             shutil.rmtree(d, ignore_errors=True)
-            return self._err("Yükleme tamamlanamadı: %s" % e)
+            return self._err(M("up_fail", str(e)))
         ok, dur = probe(path)
         vid = ok and has_video(path)
         if not ok:
             shutil.rmtree(d, ignore_errors=True)
-            return self._err("Bu dosya ses ya da video olarak okunamadı. Başka bir dosya dene.")
+            return self._err(M("unreadable"))
         with LOCK:
             UPLOAD_REG[uid] = dict(path=path, dir=d, name=name, size=length, duration=dur, video=vid,
                                    wave=None if shutil.which("ffmpeg") else "none")
@@ -917,11 +1045,11 @@ def _is_ours(port):
 def main():
     global SERVER
     if _is_ours(START_PORT):
-        print("Program zaten açık; tarayıcıda açılıyor…")
+        print("Already running; opening the browser...")
         webbrowser.open("http://localhost:%d" % START_PORT)
         return
     os.makedirs(UPLOADS, exist_ok=True)
-    for _n in os.listdir(UPLOADS):  # eski yüklemeleri sil, .keep'i koru
+    for _n in os.listdir(UPLOADS):  # delete old uploads, keep .keep
         if _n != ".keep":
             _p = os.path.join(UPLOADS, _n)
             shutil.rmtree(_p, ignore_errors=True) if os.path.isdir(_p) else os.remove(_p)
@@ -935,13 +1063,13 @@ def main():
         except OSError:
             continue
     if not srv:
-        print("Boş port bulunamadı."); return
+        print("No free port found."); return
     SERVER = srv
     url = "http://localhost:%d" % port
     print("")
-    print("  Medyadan metne çalışıyor: " + url)
-    print("  Tarayıcı kendiliğinden açılacak. Açılmazsa adresi elle yaz.")
-    print("  Bu pencereyi kapatma; kapatırsan program durur.")
+    print("  media-to-text is running: " + url)
+    print("  Your browser will open automatically. If not, type the address by hand.")
+    print("  Do not close this window; closing it stops the program.")
     print("")
     if not os.environ.get("NO_BROWSER"):
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
@@ -952,7 +1080,7 @@ def main():
     finally:
         cancel_job()
         srv.server_close()
-        print("Program kapandı.")
+        print("Stopped.")
 
 
 if __name__ == "__main__":
