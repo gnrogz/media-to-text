@@ -1,0 +1,16 @@
+# Whisper ortamı (kurulumla oluşur)
+.venv/
+
+# Kullanıcı verisi: çıkan metinler ve yüklenen kayıtlar repoya GİRMEMELİ
+ciktilar/*
+yuklemeler/*
+!ciktilar/.keep
+!yuklemeler/.keep
+
+# Python / sistem
+__pycache__/
+*.pyc
+.DS_Store
+
+# Claude Code kişisel ayarları
+CLAUDE.local.md

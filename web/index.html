@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medyadan metne</title>
+<style>
+:root{
+  --paper:#f2f4f7; --surface:#ffffff; --ink:#12161d; --muted:#5b6574;
+  --line:#d8dee6; --line-strong:#b7c0cc;
+  --cobalt:#2b45d3; --cobalt-ink:#ffffff; --cobalt-soft:#e8ecfd; --wave-off:#c5ccd7;
+  --ok:#14764b; --ok-soft:#e1f3ea; --bad:#b4232c; --bad-soft:#fbe9ea;
+  --warn:#8a5300; --warn-soft:#fdf1d6;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --paper:#0f1319; --surface:#161c25; --ink:#e9edf3; --muted:#99a3b2;
+    --line:#283140; --line-strong:#3a4658;
+    --cobalt:#8aa0ff; --cobalt-ink:#0c1233; --cobalt-soft:#1b2447; --wave-off:#334054;
+    --ok:#5fd39a; --ok-soft:#102a1d; --bad:#ff8c92; --bad-soft:#34171a;
+    --warn:#f0bd5a; --warn-soft:#2e2510;
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
+:focus-visible{outline:3px solid var(--cobalt);outline-offset:2px}
+.wrap{max-width:800px;margin:0 auto;padding:56px 24px 80px}
+
+/* başlık */
+.top{padding-bottom:36px}
+.mark{display:block;width:132px;height:30px;margin-bottom:22px;color:var(--cobalt)}
+h1{font:600 clamp(36px,7vw,52px)/1.04 var(--serif);letter-spacing:-.02em;margin:0 0 14px}
+.lead{margin:0;color:var(--muted);max-width:54ch;font-size:17px}
+
+/* adımlar */
+.sec{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:20px;padding:36px 0;border-top:1px solid var(--line)}
+.num{font:500 30px/1 var(--serif);color:var(--muted);padding-top:2px}
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+h2{font:600 24px/1.2 var(--serif);margin:0;letter-spacing:-.005em}
+.sec.plain{grid-template-columns:minmax(0,1fr)}
+.sec.plain h2{font-size:20px}
+p{margin:0 0 12px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:3px 11px;border-radius:999px;background:var(--cobalt-soft);color:var(--cobalt)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+
+/* düğmeler */
+.btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font:inherit;font-weight:600;padding:9px 16px;border-radius:8px;cursor:pointer;text-decoration:none;transition:border-color .12s,background .12s}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--cobalt);border-color:var(--cobalt);color:var(--cobalt-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{color:var(--bad)}
+.btn.big{padding:14px 24px;font-size:17px}
+.btn.quiet{border-color:transparent;background:transparent;padding:6px 8px;color:var(--muted);font-weight:500}
+.btn.quiet:hover{color:var(--ink);border-color:transparent}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:disabled:hover{border-color:var(--line-strong)}
+.btn.primary:disabled:hover{border-color:var(--cobalt);filter:none}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+
+/* gereklilik listesi */
+.checks{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.checks li{display:flex;align-items:center;gap:12px;padding:11px 14px}
+.checks li+li{border-top:1px solid var(--line)}
+.checks .cname{font-weight:600}
+.checks .cdetail{margin-left:auto;color:var(--muted);font-size:14px;text-align:right}
+.ico{flex:none;width:20px;height:20px}
+.ico.ok{color:var(--ok)} .ico.bad{color:var(--bad)} .ico.wait{color:var(--muted)}
+.spin{animation:spin 1s linear infinite;transform-origin:50% 50%}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.note{border-radius:10px;padding:12px 14px;margin-top:14px;font-size:15px;background:var(--warn-soft);color:var(--ink);border-left:4px solid var(--warn)}
+.note.bad{background:var(--bad-soft);border-left-color:var(--bad)}
+.note.ok{background:var(--ok-soft);border-left-color:var(--ok)}
+.note strong{font-weight:650}
+code,pre{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:13px}
+.cmd{display:flex;gap:10px;align-items:flex-start;margin-top:10px}
+.cmd code{flex:1;display:block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 11px;word-break:break-all;user-select:all}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--muted);font-size:14px}
+pre.log{margin:10px 0 0;max-height:220px;overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word}
+.stepline{font-weight:600;margin:18px 0 8px}
+.track{height:6px;border-radius:3px;background:var(--wave-off);overflow:hidden;position:relative}
+.track i{position:absolute;inset:0 auto 0 0;width:35%;background:var(--cobalt);border-radius:3px;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{0%{left:-35%}100%{left:100%}}
+
+/* dosya alanı */
+.drop{position:relative;display:block;border:1.5px dashed var(--line-strong);border-radius:12px;background:var(--surface);padding:30px 20px 26px;text-align:center;cursor:pointer;transition:border-color .12s,background .12s}
+.drop:hover,.drop.over{border-color:var(--cobalt);background:var(--cobalt-soft)}
+.drop:focus-within{outline:3px solid var(--cobalt);outline-offset:2px}
+.drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.drop .wave{height:44px;margin:0 auto 16px;max-width:420px;opacity:.7}
+.drop strong{display:block;font-size:18px}
+.drop span{color:var(--muted);font-size:14px}
+.filebox{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:16px 18px 14px}
+.filehead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.fname{font-weight:650;word-break:break-word}
+.fmeta{color:var(--muted);font-size:14px;margin-top:2px}
+.filebox .wave{height:76px;margin-top:14px}
+.upbar{height:4px;border-radius:2px;background:var(--wave-off);margin-top:12px;overflow:hidden}
+.upbar i{display:block;height:100%;width:0;background:var(--cobalt);transition:width .15s}
+
+/* ses dalgası */
+.wave{display:flex;align-items:center;gap:2px;width:100%}
+.wave i{flex:1 1 0;min-width:1px;border-radius:2px;background:var(--wave-off);transition:background .25s}
+.wave i.on{background:var(--cobalt)}
+
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}
+.field label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+select{width:100%;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:8px;padding:9px 10px}
+.hint{color:var(--muted);font-size:14px;margin-top:8px}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:18px;cursor:pointer}
+.check input{margin-top:5px;width:16px;height:16px;accent-color:var(--cobalt)}
+.check small{display:block;color:var(--muted);font-size:14px}
+.startrow{margin-top:24px}
+
+/* çeviri */
+.jobline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+.jobline b{font-size:18px}
+.jobline .pct{font:600 28px/1 var(--serif);font-variant-numeric:tabular-nums}
+#waveJob{height:84px}
+.times{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:14px;margin-top:10px;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.live{margin-top:18px;font:17px/1.6 var(--serif);min-height:3.2em}
+.live p{margin:0 0 4px}
+.live p:nth-last-child(1){color:var(--ink)}
+.live p:nth-last-child(2){color:var(--muted)}
+.live p:nth-last-child(n+3){color:var(--muted);opacity:.6}
+textarea#resText{width:100%;min-height:340px;resize:vertical;font:17px/1.7 var(--serif);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+
+/* geçmiş */
+.hist{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
+.hist li{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.hist .t{font-weight:600;flex:1 1 200px;min-width:0;word-break:break-word}
+.hist .d{color:var(--muted);font-size:14px}
+.hist .a{display:flex;gap:6px;flex-wrap:wrap}
+.hist .btn{padding:5px 11px;font-size:14px}
+
+footer{border-top:1px solid var(--line);padding-top:20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:14px}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:8px;font-size:15px;max-width:min(90vw,520px);z-index:20}
+.goodbye{position:fixed;inset:0;background:var(--paper);display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:30}
+.goodbye h2{font-size:30px;margin-bottom:10px}
+
+@media (max-width:600px){
+  .wrap{padding:36px 18px 64px}
+  .sec{grid-template-columns:26px minmax(0,1fr);column-gap:12px}
+  .num{font-size:24px}
+  .opts{grid-template-columns:1fr}
+  .checks li{flex-wrap:wrap}
+  .checks .cdetail{margin-left:32px;text-align:left;flex-basis:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .spin,.track i{animation-duration:2.4s}
+  .btn,.drop,.wave i,.upbar i{transition:none}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+  <header class="top">
+    <svg class="mark" viewBox="0 0 132 30" aria-hidden="true" fill="currentColor">
+      <rect x="0" y="11" width="4" height="8" rx="2"/><rect x="8" y="5" width="4" height="20" rx="2"/>
+      <rect x="16" y="9" width="4" height="12" rx="2"/><rect x="24" y="1" width="4" height="28" rx="2"/>
+      <rect x="32" y="7" width="4" height="16" rx="2"/><rect x="40" y="12" width="4" height="6" rx="2"/>
+      <rect x="48" y="4" width="4" height="22" rx="2"/>
+      <rect x="66" y="5" width="66" height="3" rx="1.5" opacity=".9"/>
+      <rect x="66" y="13.5" width="52" height="3" rx="1.5" opacity=".6"/>
+      <rect x="66" y="22" width="60" height="3" rx="1.5" opacity=".35"/>
+    </svg>
+    <h1>Medyadan metne</h1>
+    <p class="lead">Ses ya da video dosyasını Türkçe yazıya çevirir; videodaki sahneleri ve ekranda yazanları da çıkarabilir. Her şey bu bilgisayarda çalışır; dosyaların dışarı gönderilmez.</p>
+  </header>
+
+  <!-- 1 -->
+  <section class="sec" id="secReq" aria-labelledby="h1">
+    <div class="num" aria-hidden="true">1</div>
+    <div>
+      <div class="sec-head">
+        <h2 id="h1">Gereklilikler</h2>
+        <span class="pill" id="reqPill">Kontrol ediliyor</span>
+      </div>
+      <p class="muted" id="reqSummary" hidden></p>
+      <div id="reqBody">
+        <ul class="checks" id="reqList"></ul>
+        <div class="note" id="brewNote" hidden>
+          <strong>Önce Homebrew kurman gerekiyor.</strong>
+          Terminal’i aç, aşağıdaki komutu yapıştırıp Enter’a bas ve kurulum bitince “Tekrar kontrol et”e tıkla.
+          <div class="cmd">
+            <code id="brewCmd">/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code>
+            <button class="btn" id="btnCopyBrew" type="button">Kopyala</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="btnInstall" type="button" hidden>Eksikleri yükle</button>
+          <button class="btn" id="btnRecheck" type="button">Tekrar kontrol et</button>
+        </div>
+        <div id="installBox" hidden>
+          <div class="stepline" id="installStep" aria-live="polite"></div>
+          <div class="track"><i></i></div>
+          <p class="hint">Bu işlem birkaç dakika sürebilir ve yaklaşık 1–2 GB indirir. Pencereyi açık bırak.</p>
+          <details><summary>Kurulum günlüğü</summary><pre class="log" id="installLog"></pre></details>
+        </div>
+      </div>
+      <button class="btn quiet" id="btnToggleReq" type="button" hidden>Ayrıntıları göster</button>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="sec" id="secFile" aria-labelledby="h2">
+    <div class="num" aria-hidden="true">2</div>
+    <div>
+      <div class="sec-head"><h2 id="h2">Dosya</h2></div>
+
+      <label class="drop" id="drop">
+        <input type="file" id="fileInput" accept="audio/*,video/*,.mp4,.m4a,.mp3,.wav,.ogg,.opus,.aac,.flac,.webm,.mkv,.mov,.amr">
+        <div class="wave" id="waveDecor" aria-hidden="true"></div>
+        <strong>Ses ya da video dosyasını buraya bırak</strong>
+        <span>ya da tıklayıp dosya seç (mp4, mov, mkv, m4a, mp3, wav, ogg, opus)</span>
+      </label>
+
+      <div class="filebox" id="fileBox" hidden>
+        <div class="filehead">
+          <div>
+            <div class="fname" id="fName"></div>
+            <div class="fmeta" id="fMeta"></div>
+          </div>
+          <button class="btn quiet" id="btnRemove" type="button">Kaldır</button>
+        </div>
+        <div class="wave" id="waveUp" aria-hidden="true"></div>
+        <div class="upbar" id="upBarWrap"><i id="upBar"></i></div>
+        <div class="hint" id="waveNote"></div>
+      </div>
+
+      <div class="opts">
+        <div class="field">
+          <label for="model">Kalite</label>
+          <select id="model">
+            <option value="small">Hızlı (small)</option>
+            <option value="medium" selected>Dengeli (medium)</option>
+            <option value="turbo">Hızlı ve iyi (turbo)</option>
+            <option value="large">En doğru (large)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="lang">Konuşma dili</label>
+          <select id="lang">
+            <option value="tr" selected>Türkçe</option>
+            <option value="en">İngilizce</option>
+            <option value="de">Almanca</option>
+            <option value="fr">Fransızca</option>
+            <option value="es">İspanyolca</option>
+            <option value="ar">Arapça</option>
+            <option value="auto">Kendisi algılasın</option>
+          </select>
+        </div>
+      </div>
+      <p class="hint" id="modelHint"></p>
+
+      <label class="check">
+        <input type="checkbox" id="clean" checked>
+        <span>Tekrarlayan satırları temizle
+          <small>Ses net olmadığında çıkan “Altyazı M.K.” gibi satırları ve art arda dört kezden fazla tekrarlanan aynı satırları siler. Temizlenmemiş hali ayrıca kaydedilir.</small>
+        </span>
+      </label>
+
+      <label class="check" id="visualRow" hidden>
+        <input type="checkbox" id="visual" checked>
+        <span>Görüntüyü de analiz et
+          <small>Videodaki sahne değişimlerinden kare çıkarır, ekrandaki yazıları okur ve konuşmayla birleştirip zaman çizelgesi (.md) hazırlar. Süreyi biraz uzatır; yine tamamen bu bilgisayarda çalışır.</small>
+        </span>
+      </label>
+
+      <div class="startrow">
+        <button class="btn primary big" id="btnStart" type="button" disabled>Metne çevir</button>
+        <p class="hint" id="startHint" aria-live="polite"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="sec" id="secJob" aria-labelledby="h3" hidden>
+    <div class="num" aria-hidden="true">3</div>
+    <div>
+      <div class="sec-head">
+        <h2 id="h3">Çeviri</h2>
+        <span class="pill" id="jobPill"></span>
+      </div>
+
+      <div id="jobRun" hidden>
+        <div class="jobline"><b id="jobText" aria-live="polite"></b><span class="pct" id="jobPct"></span></div>
+        <div class="wave" id="waveJob" aria-hidden="true"></div>
+        <div class="times"><span id="jobElapsed"></span><span id="jobEta"></span></div>
+        <div class="live" id="jobLive" aria-live="off"></div>
+        <div class="actions"><button class="btn danger" id="btnCancel" type="button">İptal et</button></div>
+        <p class="hint">Çeviri sürerken bilgisayarı uyutma ve Terminal penceresini kapatma. Bu sekmeyi kapatsan da çeviri devam eder.</p>
+      </div>
+
+      <div id="jobErr" hidden>
+        <div class="note bad"><strong id="errTitle"></strong> <span id="errMsg"></span></div>
+        <details id="errLogBox"><summary>Teknik ayrıntı</summary><pre class="log" id="errLog"></pre></details>
+        <div class="actions"><button class="btn primary" id="btnRetry" type="button">Tekrar dene</button></div>
+      </div>
+
+      <div id="jobDone" hidden>
+        <div class="note ok" id="resNote" hidden></div>
+        <div style="height:14px"></div>
+        <textarea id="resText" readonly spellcheck="false" aria-label="Çevrilen metin"></textarea>
+        <div class="actions" id="resActions"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec plain" id="secHist" hidden>
+    <div>
+      <h2>Önceki çıktılar</h2>
+      <ul class="hist" id="histList"></ul>
+    </div>
+  </section>
+
+  <footer>
+    <span>Çıktılar bu klasördeki <b>ciktilar</b> dizinine kaydedilir.</span>
+    <button class="btn quiet" id="btnQuit" type="button">Programı kapat</button>
+  </footer>
+</main>
+
+<script>
+(() => {
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ACTIVE = ["starting", "downloading", "running", "analyzing"];
+const state = { reqOk:false, canInstall:false, installing:false, up:null, uploading:false, job:null, rendered:"", reqCollapsed:false };
+
+/* ---------- biçimlendirme ---------- */
+const pad = n => String(n).padStart(2, "0");
+function fmtDur(s){ s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return h ? `${h} sa ${m} dk` : m ? `${m} dk ${x} sn` : `${x} sn`; }
+function fmtClock(s){ s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return h ? `${h}:${pad(m)}:${pad(x)}` : `${m}:${pad(x)}`; }
+function fmtSize(b){ return b >= 1073741824 ? (b/1073741824).toFixed(1) + " GB" : b >= 1048576 ? (b/1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b/1024)) + " KB"; }
+function fmtDate(t){ return new Date(t*1000).toLocaleString("tr-TR", {day:"numeric", month:"long", hour:"2-digit", minute:"2-digit"}); }
+
+/* ---------- ağ ---------- */
+async function api(path, opts = {}){
+  const r = await fetch(path, opts);
+  let data = null; try { data = await r.json(); } catch(e) {}
+  if(!r.ok) throw new Error((data && data.error) || r.statusText || "Bir hata oluştu");
+  return data;
+}
+const post = (path, body) => api(path, {method:"POST", headers:{"X-Token":TOKEN, "Content-Type":"application/json"}, body:JSON.stringify(body || {})});
+
+let toastTimer = null;
+function toast(msg){
+  let t = $(".toast"); if(!t){ t = document.createElement("div"); t.className = "toast"; t.setAttribute("role","status"); document.body.appendChild(t); }
+  t.textContent = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 4200);
+}
+
+/* ---------- ikonlar ve ses dalgası ---------- */
+const ICON = {
+  ok:`<svg class="ico ok" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Tamam"><circle cx="10" cy="10" r="8.5"/><path d="M6 10.3l2.8 2.8L14 7.6"/></svg>`,
+  bad:`<svg class="ico bad" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Eksik"><circle cx="10" cy="10" r="8.5"/><path d="M7 7l6 6M13 7l-6 6"/></svg>`,
+  opt:`<svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="İsteğe bağlı" opacity=".55"><circle cx="10" cy="10" r="7.5"/><path d="M6.5 10h7"/></svg>`,
+  wait:`<svg class="ico wait spin" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-label="Kontrol ediliyor"><path d="M10 2a8 8 0 1 0 8 8" /></svg>`
+};
+function buildWave(el, bars){
+  el.innerHTML = bars.map(h => `<i style="height:${Math.round(Math.max(4, h*100))}%"></i>`).join("");
+}
+function paintWave(el, frac){
+  const k = Math.floor(frac * el.children.length + 0.5);
+  for(let i = 0; i < el.children.length; i++) el.children[i].classList.toggle("on", i < k);
+}
+const DECOR = Array.from({length:56}, (_, i) => 0.14 + 0.1*Math.abs(Math.sin(i*0.7)) + 0.06*Math.abs(Math.sin(i*2.3)));
+buildWave($("#waveDecor"), DECOR);
+
+/* ---------- 1. gereklilikler ---------- */
+function setPill(el, kind, text){ el.className = "pill" + (kind ? " " + kind : ""); el.textContent = text; }
+
+function renderReq(d){
+  state.reqOk = d.ok; state.canInstall = d.can_install; state.ocrMissing = !!d.ocr_missing;
+  $("#reqList").innerHTML = d.items.map(it =>
+    `<li>${it.ok ? ICON.ok : (it.optional ? ICON.opt : ICON.bad)}<span class="cname">${esc(it.name)}</span><span class="cdetail">${esc(it.detail || "")}</span></li>`).join("");
+  setPill($("#reqPill"), d.ok ? "ok" : "bad", d.ok ? "Hazır" : "Eksik var");
+  $("#btnInstall").hidden = !d.can_install;
+  $("#brewNote").hidden = !d.needs_brew;
+  setReqCollapsed(d.ok && !state.installing);
+  updateStart();
+}
+function setReqCollapsed(c){
+  state.reqCollapsed = c;
+  $("#reqBody").hidden = c;
+  $("#reqSummary").hidden = !c;
+  $("#btnToggleReq").hidden = !c;
+  if(c){ $("#reqSummary").textContent = "Python, ffmpeg ve Whisper hazır. Dosya ekleyebilirsin." + (state.ocrMissing ? " (Videodaki ekran yazısını okumak için Tesseract kurulabilir; ayrıntılara bak.)" : ""); $("#btnToggleReq").textContent = "Ayrıntıları göster"; }
+}
+async function checkReq(){
+  setPill($("#reqPill"), "", "Kontrol ediliyor");
+  $("#reqList").innerHTML = `<li>${ICON.wait}<span class="cname">Gereklilikler kontrol ediliyor…</span></li>`;
+  try { renderReq(await api("/api/check")); }
+  catch(e){ toast("Kontrol yapılamadı: " + e.message); setPill($("#reqPill"), "bad", "Kontrol edilemedi"); }
+}
+$("#btnRecheck").onclick = checkReq;
+$("#btnToggleReq").onclick = () => { const open = $("#reqBody").hidden; $("#reqBody").hidden = !open; $("#btnToggleReq").textContent = open ? "Ayrıntıları gizle" : "Ayrıntıları göster"; };
+$("#btnCopyBrew").onclick = async () => { try { await navigator.clipboard.writeText($("#brewCmd").textContent); toast("Komut kopyalandı."); } catch(e){ toast("Kopyalanamadı; komutu elle seç."); } };
+
+$("#btnInstall").onclick = async () => {
+  try { await post("/api/install"); } catch(e){ toast(e.message); return; }
+  state.installing = true; $("#installBox").hidden = false; $("#btnInstall").disabled = true; $("#btnRecheck").disabled = true; updateStart(); pollInstall();
+};
+async function pollInstall(){
+  try{
+    const s = await api("/api/install");
+    $("#installBox").hidden = false;
+    $("#installStep").textContent = s.running ? (s.step_total ? `Adım ${s.step_no}/${s.step_total}: ${s.step}` : s.step) : "";
+    const log = $("#installLog"); const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+    log.textContent = s.log.join("\n"); if(stick) log.scrollTop = log.scrollHeight;
+    if(s.running){ setTimeout(pollInstall, 1000); return; }
+    state.installing = false; $("#btnInstall").disabled = false; $("#btnRecheck").disabled = false;
+    if(s.error){ toast(s.error); $("#installStep").textContent = s.error; $("#installBox").querySelector(".track").hidden = true; $("#installBox details").open = true; }
+    else { $("#installBox").hidden = true; }
+    await checkReq();
+  } catch(e){ setTimeout(pollInstall, 2000); }
+}
+
+/* ---------- 2. dosya ---------- */
+const MODEL_HINT = {
+  small:"En hızlısı; zor seslerde hata yapabilir. İlk seferde yaklaşık 0,5 GB model indirir.",
+  medium:"Çoğu kayıt için dengeli seçim. İlk seferde yaklaşık 1,5 GB model indirir.",
+  turbo:"Large’a yakın doğruluk, belirgin şekilde daha hızlı. İlk seferde yaklaşık 1,6 GB model indirir.",
+  large:"En doğrusu ama bu bilgisayarda çok yavaş; 1 saatlik kayıt saatler sürebilir. İlk seferde yaklaşık 3 GB model indirir."
+};
+function updateHint(){ $("#modelHint").textContent = MODEL_HINT[$("#model").value] || ""; }
+$("#model").onchange = updateHint; updateHint();
+
+function jobActive(){ return state.job && ACTIVE.includes(state.job.status); }
+function updateStart(){
+  let why = "";
+  if(!state.reqOk) why = "Önce 1. adımdaki eksikleri tamamla.";
+  else if(state.installing) why = "Kurulum bitince devam edebilirsin.";
+  else if(state.uploading) why = "Dosya yükleniyor…";
+  else if(!state.up) why = "Önce bir ses ya da video dosyası ekle.";
+  else if(jobActive()) why = "Bir çeviri sürüyor.";
+  $("#btnStart").disabled = !!why; $("#startHint").textContent = why;
+  $("#drop").style.pointerEvents = jobActive() ? "none" : ""; $("#drop").style.opacity = jobActive() ? ".5" : "";
+}
+
+const drop = $("#drop"), fileInput = $("#fileInput");
+["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if(f) uploadFile(f); });
+["dragover","drop"].forEach(ev => window.addEventListener(ev, e => e.preventDefault()));
+fileInput.onchange = () => { if(fileInput.files[0]) uploadFile(fileInput.files[0]); fileInput.value = ""; };
+
+function showFileBox(show){ $("#fileBox").hidden = !show; drop.hidden = show; }
+function resetFile(){
+  if(state.up && state.up.id) post("/api/discard", {id:state.up.id}).catch(() => {});
+  state.up = null; state.uploading = false; showFileBox(false); $("#visualRow").hidden = true; updateStart();
+}
+$("#btnRemove").onclick = resetFile;
+
+function uploadFile(file){
+  if(state.up && state.up.id) post("/api/discard", {id:state.up.id}).catch(() => {});
+  state.up = null; state.uploading = true;
+  showFileBox(true);
+  $("#fName").textContent = file.name;
+  $("#fMeta").textContent = fmtSize(file.size) + ", yükleniyor";
+  $("#upBarWrap").hidden = false; $("#upBar").style.width = "0";
+  $("#waveNote").textContent = "";
+  buildWave($("#waveUp"), DECOR.slice(0, 56));
+  updateStart();
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/upload?name=" + encodeURIComponent(file.name));
+  xhr.setRequestHeader("X-Token", TOKEN);
+  xhr.upload.onprogress = e => { if(e.lengthComputable){ const p = e.loaded / e.total; $("#upBar").style.width = (p*100).toFixed(1) + "%"; $("#fMeta").textContent = `${fmtSize(file.size)}, yükleniyor %${Math.round(p*100)}`; } };
+  xhr.onerror = () => { toast("Yükleme başarısız oldu. Program çalışıyor mu?"); state.uploading = false; showFileBox(false); updateStart(); };
+  xhr.onload = () => {
+    state.uploading = false;
+    let data = {}; try { data = JSON.parse(xhr.responseText); } catch(e) {}
+    if(xhr.status !== 200){ toast(data.error || "Dosya yüklenemedi."); showFileBox(false); updateStart(); return; }
+    state.up = {id:data.id, name:data.name, size:data.size, duration:data.duration, bars:null, video:!!data.video};
+    $("#visualRow").hidden = !data.video;
+    $("#upBarWrap").hidden = true;
+    $("#fMeta").textContent = (data.video ? "Video, " : "Ses, ") + fmtSize(data.size) + (data.duration ? ", " + fmtDur(data.duration) : "");
+    $("#waveNote").textContent = data.duration ? "Ses grafiği hazırlanıyor…" : "";
+    if(data.duration) pollWave(data.id); else buildWave($("#waveUp"), Array(140).fill(0.3));
+    updateStart();
+  };
+  xhr.send(file);
+}
+async function pollWave(id){
+  for(let i = 0; i < 600; i++){
+    if(!state.up || state.up.id !== id) return;
+    try{
+      const w = await api("/api/wave?id=" + encodeURIComponent(id));
+      if(w.state === "ready"){
+        state.up.bars = w.bars; buildWave($("#waveUp"), w.bars);
+        const pct = Math.round(w.silent * 100);
+        $("#waveNote").textContent = pct >= 10 ? `Kaydın yaklaşık %${pct}’i çok sessiz. Bu bölümlerde çeviride tekrar ya da anlamsız satırlar çıkabilir.` : "";
+        return;
+      }
+      if(w.state === "none"){ buildWave($("#waveUp"), Array(140).fill(0.3)); $("#waveNote").textContent = ""; return; }
+    } catch(e){}
+    await sleep(1500);
+  }
+}
+
+/* ---------- 3. çeviri ---------- */
+$("#btnStart").onclick = () => startJob(state.up && state.up.id);
+async function startJob(uid){
+  if(!uid) return;
+  try{
+    await post("/api/start", {id:uid, model:$("#model").value, lang:$("#lang").value, clean:$("#clean").checked, visual:!$("#visualRow").hidden && $("#visual").checked});
+  } catch(e){ toast(e.message); return; }
+  state.rendered = "";
+  const bars = (state.up && state.up.bars) || Array(140).fill(0.3);
+  buildWave($("#waveJob"), bars);
+  pollJob();
+  $("#secJob").scrollIntoView({behavior:"smooth", block:"start"});
+}
+let jobTimer = null;
+function pollJob(){ clearTimeout(jobTimer); tick(); }
+async function tick(){
+  try{
+    const { job } = await api("/api/job");
+    state.job = job; renderJob(job); updateStart();
+    if(job && ACTIVE.includes(job.status)) jobTimer = setTimeout(tick, 1000);
+  } catch(e){ jobTimer = setTimeout(tick, 2500); }
+}
+
+function renderJob(j){
+  if(!j){ $("#secJob").hidden = true; return; }
+  $("#secJob").hidden = false;
+  const key = j.id + ":" + j.status;
+  const active = ACTIVE.includes(j.status);
+  $("#jobRun").hidden = !active;
+  $("#jobErr").hidden = !(j.status === "error" || j.status === "cancelled");
+  $("#jobDone").hidden = j.status !== "done";
+
+  if(active){
+    setPill($("#jobPill"), "", j.status === "running" ? "Çeviriliyor" : j.status === "analyzing" ? "Görüntü inceleniyor" : "Hazırlanıyor");
+    if(!$("#waveJob").children.length) buildWave($("#waveJob"), Array(140).fill(0.3));
+    const pct = j.status === "downloading" && j.dl_pct != null ? j.dl_pct : (j.progress != null ? Math.round(j.progress*100) : null);
+    $("#jobText").textContent = j.status_text || "Çeviriliyor";
+    $("#jobPct").textContent = pct != null ? "%" + pct : "";
+    paintWave($("#waveJob"), (j.status === "running" || j.status === "analyzing") && j.progress != null ? j.progress : (j.status === "downloading" && j.dl_pct != null ? j.dl_pct/100 : 0));
+    $("#jobElapsed").textContent = "Geçen süre " + fmtClock(j.elapsed);
+    $("#jobEta").textContent = j.eta != null ? "Kalan süre yaklaşık " + fmtDur(Math.max(60, Math.round(j.eta/60)*60)) : (j.duration && j.status === "running" ? "Kalan süre hesaplanıyor" : "");
+    $("#jobLive").innerHTML = j.preview.map(t => `<p>${esc(t)}</p>`).join("");
+    return;
+  }
+  if(state.rendered === key) return;
+  state.rendered = key;
+
+  if(j.status === "done"){
+    setPill($("#jobPill"), "ok", "Tamamlandı");
+    showResult({text:j.text || "", files:j.files, folder:j.folder, removed:j.removed, visualNote:j.visual_note});
+    if(state.up && state.up.id === j.upload_id){ state.up = null; showFileBox(false); }
+    loadHistory();
+  } else if(j.status === "cancelled"){
+    setPill($("#jobPill"), "warn", "İptal edildi");
+    $("#errTitle").textContent = "Çeviri iptal edildi."; $("#errMsg").textContent = j.upload_ok ? "İstersen aynı kayıtla yeniden başlatabilirsin." : "";
+    $("#errLogBox").hidden = true; $("#btnRetry").hidden = !j.upload_ok; $("#btnRetry").textContent = "Yeniden başlat";
+    $("#jobErr .note").className = "note";
+  } else if(j.status === "error"){
+    setPill($("#jobPill"), "bad", "Hata");
+    $("#errTitle").textContent = "Çeviri tamamlanamadı."; $("#errMsg").textContent = j.error || "";
+    $("#errLog").textContent = (j.log_tail || []).join("\n"); $("#errLogBox").hidden = !(j.log_tail || []).length;
+    $("#btnRetry").hidden = !j.upload_ok; $("#btnRetry").textContent = "Tekrar dene";
+    $("#jobErr .note").className = "note bad";
+  }
+}
+$("#btnRetry").onclick = () => startJob(state.job && state.job.upload_id);
+$("#btnCancel").onclick = async () => { if(!confirm("Çeviri iptal edilsin mi? Şimdiye kadarki ilerleme kaybolur.")) return; try { await post("/api/cancel"); pollJob(); } catch(e){ toast(e.message); } };
+
+const SUMMARY_PROMPT = [
+  "Aşağıda bir toplantı/konuşma kaydının otomatik yazıya çevrilmiş metni var. Metinde, bağlamdan anlaşılan bariz yazım ve tanıma hatalarını düzelt, sonra şunları Türkçe olarak çıkar:",
+  "",
+  "1. Özet: 5-8 cümlelik kısa bir özet.",
+  "2. Alınan kararlar: madde madde.",
+  "3. Görevler: her görev için kim yapacak, ne yapacak ve ne zamana kadar (söylenmediyse “belirtilmedi” yaz). Tablo olarak ver.",
+  "4. Açık kalan sorular: varsa.",
+  "",
+  "Metinde olmayan bir şeyi uydurma; emin olmadığın yerde bunu belirt.",
+  "",
+  "--- METİN ---",
+  ""
+].join("\n");
+
+function showResult({text, files, folder, removed, visualNote}){
+  $("#secJob").hidden = false; $("#jobRun").hidden = true; $("#jobErr").hidden = true; $("#jobDone").hidden = false;
+  $("#resText").value = text || "(Metin boş çıktı. Kayıtta konuşma algılanmamış olabilir.)";
+  const n = $("#resNote");
+  const notes = [];
+  if(removed) notes.push(`${removed} tekrarlayan satır temizlendi. Temizlenmemiş hali “Ham metni indir” ile alınabilir.`);
+  if(visualNote) notes.push(visualNote);
+  if(notes.length){ n.hidden = false; n.textContent = notes.join(" "); } else n.hidden = true;
+  const links = (files || []).map(f => `<a class="btn" href="/download/${encodeURIComponent(folder)}/${encodeURIComponent(f.name)}" download>${esc(f.label)}</a>`).join("");
+  $("#resActions").innerHTML = `<button class="btn primary" type="button" id="btnCopy">Metni kopyala</button><button class="btn" type="button" id="btnPrompt" title="Özet ve görev listesi için hazır istem + metin">Özet istemini kopyala</button>${links}<button class="btn" type="button" id="btnReveal">Klasörde göster</button><button class="btn quiet" type="button" id="btnNew">Yeni kayıt ekle</button>`;
+  $("#btnCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#resText").value); toast("Metin kopyalandı."); } catch(e){ $("#resText").select(); document.execCommand("copy"); toast("Metin kopyalandı."); } };
+  $("#btnPrompt").onclick = async () => {
+    const full = SUMMARY_PROMPT + $("#resText").value;
+    try { await navigator.clipboard.writeText(full); }
+    catch(e){ const ta = $("#resText"), keep = ta.value; ta.value = full; ta.select(); document.execCommand("copy"); ta.value = keep; }
+    toast("İstem kopyalandı. Claude'a yapıştırabilirsin.");
+  };
+  $("#btnReveal").onclick = () => post("/api/reveal", {folder}).catch(e => toast(e.message));
+  $("#btnNew").onclick = async () => { await post("/api/clear").catch(() => {}); state.job = null; state.rendered = ""; $("#secJob").hidden = true; resetFile(); $("#secFile").scrollIntoView({behavior:"smooth"}); };
+}
+
+/* ---------- geçmiş ---------- */
+async function loadHistory(){
+  try{
+    const { items } = await api("/api/history");
+    $("#secHist").hidden = !items.length;
+    $("#histList").innerHTML = items.map((it, i) => {
+      const txt = it.files.find(f => f.name.endsWith(".txt") && !f.name.endsWith(".ham.txt"));
+      return `<li><span class="t">${esc(it.title)}</span><span class="d">${esc(fmtDate(it.mtime))}</span>
+        <span class="a"><button class="btn" type="button" data-open="${i}">Aç</button>
+        ${txt ? `<a class="btn" download href="/download/${encodeURIComponent(it.folder)}/${encodeURIComponent(txt.name)}">İndir</a>` : ""}
+        <button class="btn" type="button" data-reveal="${i}">Klasör</button></span></li>`; }).join("");
+    $("#histList").onclick = async e => {
+      const b = e.target.closest("button"); if(!b) return;
+      if(b.dataset.reveal != null) return post("/api/reveal", {folder:items[+b.dataset.reveal].folder}).catch(x => toast(x.message));
+      if(b.dataset.open != null){
+        const it = items[+b.dataset.open];
+        try { const r = await api("/api/result?folder=" + encodeURIComponent(it.folder));
+          setPill($("#jobPill"), "ok", "Kayıtlı çıktı"); showResult({text:r.text, files:r.files, folder:it.folder, removed:0});
+          $("#secJob").scrollIntoView({behavior:"smooth"}); }
+        catch(x){ toast(x.message); }
+      }
+    };
+  } catch(e){}
+}
+
+/* ---------- kapat ---------- */
+$("#btnQuit").onclick = async () => {
+  if(jobActive() && !confirm("Bir çeviri sürüyor. Programı kapatırsan iptal edilir. Kapatılsın mı?")) return;
+  try { await post("/api/quit"); } catch(e){}
+  const g = document.createElement("div"); g.className = "goodbye";
+  g.innerHTML = `<div><h2>Program kapatıldı</h2><p class="muted">Bu sekmeyi kapatabilirsin. Tekrar açmak için baslat.command dosyasına çift tıkla.</p></div>`;
+  document.body.appendChild(g);
+};
+
+/* ---------- başlangıç ---------- */
+(async function init(){
+  try{ const s = await api("/api/install"); if(s.running){ state.installing = true; $("#installBox").hidden = false; $("#btnInstall").disabled = true; $("#btnRecheck").disabled = true; pollInstall(); } } catch(e){}
+  await checkReq();
+  loadHistory();
+  try{
+    const { job } = await api("/api/job");
+    if(job){ state.job = job; if(ACTIVE.includes(job.status)){ buildWave($("#waveJob"), Array(140).fill(0.3)); pollJob(); } else renderJob(job); updateStart(); }
+  } catch(e){}
+})();
+})();
+</script>
+</body>
+</html>
