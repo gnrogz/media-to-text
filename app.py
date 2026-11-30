@@ -581,19 +581,157 @@ def extract_frames(j, path, frames_dir):
 
 
 def ocr_frame(frames_dir, fname, langs):
-    try:  # keep stderr ("Estimating resolution...") out of the text
-        r = subprocess.run([shutil.which("tesseract"), os.path.join(frames_dir, fname), "stdout",
-                            "-l", langs, "--dpi", "150"], stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, timeout=90, env=ENV)
+    """OCR one frame and rebuild its layout. Returns a list of ("text", [lines]) / ("table", [[cells]])."""
+    img = os.path.join(frames_dir, fname)
+    big = os.path.join(frames_dir, ".ocr.png")
+    try:  # screen text is small: upscale 2x first
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", img, "-vf", "scale=iw*2:ih*2:flags=lanczos", big],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, env=ENV)
+        if not os.path.exists(big):
+            big = img
+        r = subprocess.run([shutil.which("tesseract"), big, "stdout", "-l", langs, "--dpi", "300", "tsv"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, env=ENV)
     except Exception:  # noqa
-        return ""
+        return []
+    finally:
+        if os.path.exists(big) and big != img:
+            os.remove(big)
     if r.returncode != 0:
-        return ""
-    out = r.stdout.decode("utf-8", "replace")
-    lines = [re.sub(r"\s+", " ", l).strip() for l in out.splitlines()]
-    lines = [l for l in lines if len(re.findall(r"\w", l)) >= 3]
-    text = "\n".join(lines)
-    return text if len(re.findall(r"\w", text)) >= 8 else ""
+        return []
+    words = []
+    for row in r.stdout.decode("utf-8", "replace").splitlines()[1:]:
+        c = row.split("\t")
+        if len(c) < 12 or c[0] != "5" or not c[11].strip():
+            continue
+        x, y, w, h, conf = int(c[6]), int(c[7]), int(c[8]), int(c[9]), float(c[10])
+        t = c[11].strip()
+        # icons read as short junk ("©", "Ea", "(|"): drop short, unsure, non-numeric words
+        if conf < 60 and len(t) <= 3 and not t.isdigit():
+            continue
+        if not re.search(r"\w", t):
+            continue
+        words.append(dict(key=(int(c[2]), int(c[3]), int(c[4])), x0=x, y0=y, x1=x + w, y1=y + h, t=t, conf=conf))
+    if not words:
+        return []
+    hs = sorted(wd["y1"] - wd["y0"] for wd in words)
+    hm = max(hs[len(hs) // 2], 1)
+    # cells: a tesseract line split wherever the gap between words is wide (panels, table columns)
+    cells, cur = [], None
+    for wd in sorted(words, key=lambda wd: (wd["key"], wd["x0"])):
+        if cur and cur["key"] == wd["key"] and wd["x0"] - cur["x1"] <= hm * 1.6:
+            cur["words"].append(wd)
+            cur["x1"], cur["y0"], cur["y1"] = max(cur["x1"], wd["x1"]), min(cur["y0"], wd["y0"]), max(cur["y1"], wd["y1"])
+        else:
+            cur = dict(key=wd["key"], words=[wd], x0=wd["x0"], x1=wd["x1"], y0=wd["y0"], y1=wd["y1"])
+            cells.append(cur)
+    out = []
+    for L in cells:
+        L["text"] = " ".join(wd["t"] for wd in L["words"])
+        conf = sum(wd["conf"] for wd in L["words"]) / len(L["words"])
+        if len(re.findall(r"\w", L["text"])) < 2 or conf < 45:
+            continue
+        L["blk"], L["cy"] = L["key"][0], (L["y0"] + L["y1"]) / 2.0
+        out.append(L)
+    if not out:
+        return []
+    # columns: lines sharing a left edge
+    cols = []
+    for L in sorted(out, key=lambda L: L["x0"]):
+        if cols and abs(cols[-1][0]["x0"] - L["x0"]) <= hm:
+            cols[-1].append(L)
+        else:
+            cols.append([L])
+    # link columns whose lines sit on the same rows -> tables
+    parent = list(range(len(cols)))
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for a in range(len(cols)):
+        for b in range(a + 1, len(cols)):
+            n = sum(1 for p in cols[a] for q in cols[b] if abs(p["cy"] - q["cy"]) <= hm * 0.6)
+            if n >= 3 and n >= 0.6 * min(len(cols[a]), len(cols[b])):
+                parent[find(a)] = find(b)
+    groups = {}
+    for i, c in enumerate(cols):
+        groups.setdefault(find(i), []).append(i)
+    segs = []
+    for g in groups.values():
+        members = [L for i in g for L in cols[i]]
+        if len(g) >= 2:
+            rows = []
+            for L in sorted(members, key=lambda L: L["cy"]):
+                if rows and abs(rows[-1][0]["cy"] - L["cy"]) <= hm * 0.6:
+                    rows[-1].append(L)
+                else:
+                    rows.append([L])
+            rows = [r for r in rows if len(r) >= 2]
+            if len(rows) >= 2:
+                anchors = sorted(min(L["x0"] for L in cols[i]) for i in g)
+                grid = []
+                for r in rows:  # put each cell under its column so the table lines up
+                    cells_ = [""] * len(anchors)
+                    for L in r:
+                        k = max([j for j, a in enumerate(anchors) if a <= L["x0"] + hm] or [0])
+                        cells_[k] = (cells_[k] + " " + L["text"]).strip()
+                    grid.append(cells_)
+                keep = [j for j in range(len(anchors)) if sum(1 for row in grid if row[j]) >= 2]
+                grid = [[row[j] for j in keep] for row in grid]
+                y0 = min(L["y0"] for L in members)
+                while grid and sum(1 for c in grid[0] if c) * 2 < len(grid[0]):  # breadcrumb-like first rows
+                    segs.append(dict(kind="line", y=y0 - 1, x=hm * 99, blk=-1, text=" \u203a ".join(c for c in grid.pop(0) if c)))
+                if len(grid) >= 2:
+                    segs.append(dict(kind="table", y=y0, x=min(L["x0"] for L in members), rows=grid))
+                continue
+        for L in members:
+            if len(re.findall(r"\w", L["text"])) < 3:
+                continue
+            segs.append(dict(kind="line", y=L["y0"], x=L["x0"], blk=L["blk"], text=L["text"]))
+    # free text: cells sharing a left edge form a panel (sidebar, header, paragraph)
+    panels = []
+    for s in sorted((s for s in segs if s["kind"] == "line"), key=lambda s: s["x"]):
+        if panels and s["x"] - panels[-1]["xs"][-1] <= hm * 2:
+            panels[-1]["xs"].append(s["x"]); panels[-1]["items"].append(s)
+        else:
+            panels.append(dict(xs=[s["x"]], items=[s]))
+    items, loose = [s for s in segs if s["kind"] == "table"], []
+    for p in panels:
+        its = sorted(p["items"], key=lambda s: (s["y"], s["x"]))
+        if len(its) == 1:  # stray labels: gathered into one block below
+            loose += its
+        else:
+            items.append(dict(kind="text", y=its[0]["y"], x=p["xs"][0], lines=[s["text"] for s in its]))
+    # reading order: left panels first, then top to bottom; stray labels last
+    items.sort(key=lambda s: (s["x"] > hm * 12, s["y"], s["x"]))
+    if loose:
+        loose.sort(key=lambda s: (s["y"] // (hm * 2), s["x"]))
+        items.append(dict(kind="text", lines=[s["text"] for s in loose]))
+    res = [[s["kind"], s["lines"] if s["kind"] == "text" else s["rows"], None] for s in items]
+    return [(k, v) for k, v, _ in res]
+
+
+
+def ocr_plain(segs):
+    """Flat text of an OCR result (for duplicate detection and copying)."""
+    out = []
+    for kind, v in segs:
+        out += ["\t".join(r) for r in v] if kind == "table" else v
+    return "\n".join(out)
+
+
+def ocr_md(segs):
+    """Markdown for an OCR result: text panels as quotes, tables as tables."""
+    md = []
+    for kind, v in segs:
+        if kind == "table":
+            cell = lambda x: x.replace("|", "\\|") or " "
+            md.append("| " + " | ".join(cell(x) for x in v[0]) + " |")
+            md.append("|" + "---|" * len(v[0]))
+            md += ["| " + " | ".join(cell(x) for x in r) + " |" for r in v[1:]]
+        else:
+            md += ["> " + l for l in v]
+        md.append("")
+    return md
 
 
 def run_visual(j, up, out_dir, stem):
@@ -615,11 +753,14 @@ def run_visual(j, up, out_dir, stem):
             j["vis_pct"] = i / float(len(frames))
             if langs:
                 j["status_text"] = M("st_ocr", i + 1, len(frames))
-        text = ocr_frame(frames_dir, fn, langs) if langs else ""
+        segs_ = ocr_frame(frames_dir, fn, langs) if langs else []
+        text = ocr_plain(segs_)
+        if len(re.findall(r"\w", text)) < 8:
+            segs_, text = [], ""
         same = bool(text and prev and difflib.SequenceMatcher(None, prev, text).ratio() >= 0.9)
         if text:
             prev = text
-        scenes.append(dict(t=t, file=fn, text=text, same=same))
+        scenes.append(dict(t=t, file=fn, text=text, segs=segs_, same=same))
     segs = []
     srt = os.path.join(out_dir, stem + ".srt")
     if os.path.exists(srt):
@@ -639,7 +780,7 @@ def run_visual(j, up, out_dir, stem):
         if sc["same"]:
             md += [T(ui, "md_same"), ""]
         elif sc["text"]:
-            md += [T(ui, "md_screen"), ""] + ["> " + l for l in sc["text"].splitlines()] + [""]
+            md += [T(ui, "md_screen"), ""] + ocr_md(sc["segs"])
         mine = [g for g in segs if (g[0] >= sc["t"] or i == 0) and g[0] < end]
         if mine:
             md += [T(ui, "md_speech"), ""] + ["- [%s] %s" % (_mmss(g[0]), g[2]) for g in mine] + [""]

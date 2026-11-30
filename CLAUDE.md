@@ -28,7 +28,7 @@ A second launch detects the running instance via `/api/ping` and just opens the 
   the one-time model-download percentage (`DL_RE`). `caffeinate` keeps macOS awake. Cancel = terminate the process.
 - **Visual analysis** (`run_visual`, optional checkbox, only when ffprobe finds a real video stream): after Whisper, ffmpeg
   `select='eq(n,0)+gt(scene,SCENE_THRESHOLD)'` extracts up to `MAX_FRAMES` keyframes to `outputs/<name>/frames/`, tesseract (`tur+eng`,
-  optional dependency, installed by the optional brew step) OCRs each (near-duplicate text collapsed), and `<name>.visual.md` merges scenes with
+  optional dependency, installed by the optional brew step) OCRs each (frame upscaled 2x, tesseract TSV rebuilt into layout: words split into cells at wide gaps, cells sharing a left edge form columns, columns aligned on ≥3 rows become a markdown table, other columns become text panels ordered left-first then top-down, stray labels last; near-duplicate text collapsed), and `<name>.visual.md` merges scenes with
   the `.srt` segments (cleanup rules applied). Failures never fail the transcript; a `visual_note` is shown. Cancel works during analysis.
 - **Cleanup** (`clean_transcript`, optional checkbox): removes "Altyazı M.K." style lines and collapses runs of ≥4 identical lines.
   When it changes anything the raw text is kept as `<name>.raw.txt`. `.srt` is never cleaned. json/tsv/vtt are deleted.

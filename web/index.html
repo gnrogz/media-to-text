@@ -100,6 +100,15 @@ pre.log{margin:10px 0 0;max-height:220px;overflow:auto;background:var(--surface)
 .mdview img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;margin:8px 0 12px}
 .mdview blockquote{margin:6px 0 12px;padding:8px 14px;border-left:3px solid var(--cobalt);background:var(--cobalt-soft);border-radius:0 8px 8px 0;font-size:15px}
 .mdview blockquote div{overflow-wrap:anywhere}
+.mdview .ocr{position:relative;margin:6px 0 12px}
+.mdview .ocr blockquote{margin:0 0 10px;padding-right:110px}
+.mdview .ocrcopy{position:absolute;top:6px;right:8px;padding:4px 10px;font-size:13px}
+.mdview .ocr .tblwrap{overflow-x:auto;margin:0 0 10px;border:1px solid var(--line);border-radius:8px}
+.mdview .ocr > .ocrcopy + .tblwrap{margin-top:38px}
+.mdview table{border-collapse:collapse;font-size:13px;width:100%}
+.mdview th,.mdview td{padding:5px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.mdview th{background:var(--cobalt-soft);font-weight:600}
+.mdview tr:last-child td{border-bottom:0}
 .mdview ul{margin:6px 0 4px;padding-left:20px}
 .mdview li{margin:3px 0;font:16px/1.6 var(--serif)}
 .mdview strong{font-size:14px;color:var(--muted);text-transform:none}
@@ -642,19 +651,32 @@ $("#btnCancel").onclick = async () => { if(!confirm(t("cancel_confirm"))) return
 const summaryPrompt = () => ((I18N[lang] || I18N.en).prompt).join("\n");
 
 function renderMd(md, folder){
-  const out = []; let inQuote = false, inList = false;
-  const close = () => { if(inQuote){ out.push("</blockquote>"); inQuote = false; } if(inList){ out.push("</ul>"); inList = false; } };
+  // On-screen text (quotes + tables) is wrapped in .ocr with a copy button; its plain text goes in data-copy.
+  const out = []; let inQuote = false, inList = false, table = null, ocr = null;
   const inline = x => esc(x).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|\s)_(.+?)_(?=\s|$|[.,;:])/g, "$1<em>$2</em>");
+  const cells = l => l.replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+  const closeBlock = () => {
+    if(inQuote){ out.push("</blockquote>"); inQuote = false; }
+    if(inList){ out.push("</ul>"); inList = false; }
+    if(table){ out.push(`<div class="tblwrap"><table>${table.map((r, i) => "<tr>" + r.map(c => i ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`).join("") + "</tr>").join("")}</table></div>`); table = null; }
+  };
+  const closeOcr = () => { closeBlock(); if(ocr){ out[ocr.at] = `<div class="ocr" data-copy="${esc(ocr.text.join("\n"))}"><button class="btn ocrcopy" type="button">${esc(t("copy_text"))}</button>`; out.push("</div>"); ocr = null; } };
+  const openOcr = () => { if(!ocr){ ocr = {at: out.length, text: []}; out.push(""); } else if(ocr.text.length && !inQuote && !table) ocr.text.push(""); };
   for(const raw of md.split("\n")){
     const l = raw.trimEnd(); let m;
-    if(!l.trim()){ close(); continue; }
-    if((m = l.match(/^!\[(.*?)\]\((frames\/[\w.\-]+\.jpg)\)$/))){ close(); out.push(`<img src="/download/${encodeURIComponent(folder)}/${m[2]}" alt="${esc(m[1])}" loading="lazy">`); }
-    else if((m = l.match(/^(#{1,2}) (.*)$/))){ close(); const h = m[1].length === 1 ? "h3" : "h4"; out.push(`<${h}>${inline(m[2])}</${h}>`); }
-    else if(l.startsWith("> ")){ if(!inQuote){ close(); out.push("<blockquote>"); inQuote = true; } out.push(`<div>${inline(l.slice(2))}</div>`); }
-    else if(l.startsWith("- ")){ if(!inList){ close(); out.push("<ul>"); inList = true; } out.push(`<li>${inline(l.slice(2))}</li>`); }
-    else { close(); out.push(`<p>${inline(l)}</p>`); }
+    if(!l.trim()){ closeBlock(); continue; }
+    if((m = l.match(/^!\[(.*?)\]\((frames\/[\w.\-]+\.jpg)\)$/))){ closeOcr(); out.push(`<img src="/download/${encodeURIComponent(folder)}/${m[2]}" alt="${esc(m[1])}" loading="lazy">`); }
+    else if((m = l.match(/^(#{1,2}) (.*)$/))){ closeOcr(); const h = m[1].length === 1 ? "h3" : "h4"; out.push(`<${h}>${inline(m[2])}</${h}>`); }
+    else if(l.startsWith("> ")){ if(!inQuote){ closeBlock(); openOcr(); out.push("<blockquote>"); inQuote = true; } out.push(`<div>${inline(l.slice(2))}</div>`); ocr.text.push(l.slice(2)); }
+    else if(/^\|.*\|$/.test(l)){
+      if(!table){ closeBlock(); openOcr(); table = []; }
+      if(/^\|[\s:|-]+\|$/.test(l)) continue;
+      const r = cells(l); table.push(r); ocr.text.push(r.join("\t"));
+    }
+    else if(l.startsWith("- ")){ if(!inList){ closeOcr(); out.push("<ul>"); inList = true; } out.push(`<li>${inline(l.slice(2))}</li>`); }
+    else { closeOcr(); out.push(`<p>${inline(l)}</p>`); }
   }
-  close(); return out.join("");
+  closeOcr(); return out.join("");
 }
 
 function showResult({text, files, folder, removed, visualNote}){
@@ -686,6 +708,13 @@ function showResult({text, files, folder, removed, visualNote}){
       box.innerHTML = dl + renderMd(await r.text(), folder); box.hidden = false;
       box.scrollIntoView({behavior:"smooth", block:"nearest"});
     } catch(e){ toast(e.message); }
+  };
+  $("#mdView").onclick = async e => {
+    const b = e.target.closest(".ocrcopy"); if(!b) return;
+    const txt = b.parentElement.dataset.copy;
+    try { await navigator.clipboard.writeText(txt); }
+    catch(err){ const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    toast(t("text_copied"));
   };
   $("#btnReveal").onclick = () => post("/api/reveal", {folder}).catch(e => toast(e.message));
   $("#btnNew").onclick = async () => { await post("/api/clear").catch(() => {}); state.job = null; state.rendered = ""; $("#secJob").hidden = true; resetFile(); $("#secFile").scrollIntoView({behavior:"smooth"}); };
