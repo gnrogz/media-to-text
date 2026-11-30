@@ -81,6 +81,9 @@ MSG = {
         note_vfail="Video analysis failed (the transcript is still ready): %s",
         note_noocr="Tesseract is not installed, so on-screen text was not read; only scene frames "
                    "and speech were extracted. Use \u201cInstall missing\u201d in step 1 to add it.",
+        err_noaudio="This video has no audio track, so there is nothing to transcribe. Turn on video analysis to extract its scenes and on-screen text.",
+        note_noaudio="This video has no audio track, so there is no speech to transcribe; only scenes and on-screen text were extracted.",
+        join="%s %s",
         err_busy="Another transcription is already running.",
         err_installing="Cannot start while an installation is running.",
         err_nofile="File not found. Please add the file again.",
@@ -121,6 +124,9 @@ MSG = {
         note_vfail="G\u00f6r\u00fcnt\u00fc analizi tamamlanamad\u0131 (metin yine de haz\u0131r): %s",
         note_noocr="Tesseract kurulu olmad\u0131\u011f\u0131 i\u00e7in ekrandaki yaz\u0131 okunmad\u0131; yaln\u0131zca sahne framesi "
                    "ve konu\u015fma \u00e7\u0131kar\u0131ld\u0131. Kurmak i\u00e7in 1. ad\u0131mdaki \u201cEksikleri y\u00fckle\u201dyi kullan.",
+        err_noaudio="Bu videoda ses kanal\u0131 yok, \u00e7evrilecek bir \u015fey yok. Sahnelerini ve ekrandaki yaz\u0131y\u0131 \u00e7\u0131karmak i\u00e7in video analizini a\u00e7.",
+        note_noaudio="Bu videoda ses kanal\u0131 yok, bu y\u00fczden \u00e7evrilecek konu\u015fma yok; yaln\u0131zca sahneler ve ekrandaki yaz\u0131 \u00e7\u0131kar\u0131ld\u0131.",
+        join="%s %s",
         err_busy="\u015eu an ba\u015fka bir \u00e7eviri s\u00fcr\u00fcyor.",
         err_installing="Kurulum s\u00fcrerken \u00e7eviri ba\u015flat\u0131lamaz.",
         err_nofile="Dosya bulunamad\u0131. L\u00fctfen dosyay\u0131 yeniden ekle.",
@@ -240,6 +246,15 @@ def has_video(path):
     if rc != 0 or "codec_name=" not in out:
         return False
     return "attached_pic=1" not in out
+
+
+def has_audio(path):
+    """Does the file have an audio stream? (screen recordings often do not)"""
+    if not shutil.which("ffprobe"):
+        return True
+    rc, out = run_quiet(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                         "stream=codec_type", "-of", "default=nw=1", path], 60)
+    return rc != 0 or "codec_type=audio" in out
 
 
 def ocr_langs():
@@ -474,7 +489,7 @@ def clean_transcript(text):
 
 
 def file_sort_key(f):
-    return (2 if f.endswith(".raw.txt") else 1 if f.endswith((".srt", ".visual.md")) else 0, f)
+    return (2 if f.endswith((".raw.txt", ".ham.txt")) else 1 if f.endswith((".srt", ".visual.md")) else 0, f)
 
 
 def list_files(d):
@@ -484,7 +499,7 @@ def list_files(d):
 
 
 def file_label(f, ui="en"):
-    if f.endswith(".raw.txt"):
+    if f.endswith((".raw.txt", ".ham.txt")):
         return T(ui, "l_raw")
     if f.endswith(".txt"):
         return T(ui, "l_txt")
@@ -633,6 +648,63 @@ def run_visual(j, up, out_dir, stem):
     return None if langs else M("note_noocr")
 
 
+def _whisper(j, up, out_dir, stem):
+    """Run Whisper. Returns the .txt path, or None if the job was cancelled."""
+    cmd = [VENV_PY, "-u", "-m", "whisper", up["path"], "--model", j["model"],
+           "--output_dir", out_dir, "--output_format", "all", "--verbose", "True",
+           "--fp16", "False", "--condition_on_previous_text", "False",
+           "--no_speech_threshold", "0.6", "--task", "transcribe"]
+    if LANGS.get(j["lang"]):
+        cmd += ["--language", LANGS[j["lang"]]]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            bufsize=0, env=ENV, cwd=BASE)
+    j["proc"] = proc
+    if shutil.which("caffeinate"):  # keep the Mac awake
+        try:
+            subprocess.Popen(["caffeinate", "-i", "-w", str(proc.pid)])
+        except Exception:  # noqa
+            pass
+    for line in iter_lines(proc):
+        m = SEG_RE.match(line)
+        with LOCK:
+            if m:
+                start, end, txt = _ts(m.group(1)), _ts(m.group(2)), m.group(3)
+                if j["status"] != "running":
+                    j["status"], j["status_text"], j["dl_pct"] = "running", M("st_running"), None
+                    j["t_first"] = time.time()
+                j["pos"] = max(j["pos"], end)
+                j["preview"].append(txt)
+                del j["preview"][:-6]
+                continue
+        dm = DL_RE.search(line)
+        if dm and ("iB" in line or "MB" in line or "GB" in line) and j["status"] != "running":
+            with LOCK:
+                j["status"], j["dl_pct"] = "downloading", int(dm.group(1))
+                j["status_text"] = M("st_download")
+            continue
+        if line.lower().startswith("detected language"):
+            with LOCK:
+                j["status_text"] = M("st_lang", line.split(":", 1)[-1].strip())
+        _job_log(j, line)
+    rc = proc.wait()
+    if j.get("cancel"):
+        shutil.rmtree(out_dir, ignore_errors=True)
+        with LOCK:
+            j["status"], j["folder"] = "cancelled", None
+        return None
+    if rc != 0:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise UserError("err_whisper", rc)
+    for ext in (".json", ".tsv", ".vtt"):
+        p = os.path.join(out_dir, stem + ext)
+        if os.path.exists(p):
+            os.remove(p)
+    txt_path = os.path.join(out_dir, stem + ".txt")
+    if not os.path.exists(txt_path):
+        raise UserError("err_nooutput")
+    return txt_path
+
+
 def run_job(j, up):
     proc = None
     out_dir = None
@@ -641,58 +713,13 @@ def run_job(j, up):
         out_dir = unique_dir(OUTPUTS, safe_name(stem))
         os.makedirs(out_dir)
         j["folder"] = os.path.basename(out_dir)
-        cmd = [VENV_PY, "-u", "-m", "whisper", up["path"], "--model", j["model"],
-               "--output_dir", out_dir, "--output_format", "all", "--verbose", "True",
-               "--fp16", "False", "--condition_on_previous_text", "False",
-               "--no_speech_threshold", "0.6", "--task", "transcribe"]
-        if LANGS.get(j["lang"]):
-            cmd += ["--language", LANGS[j["lang"]]]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                bufsize=0, env=ENV, cwd=BASE)
-        j["proc"] = proc
-        if shutil.which("caffeinate"):  # keep the Mac awake
-            try:
-                subprocess.Popen(["caffeinate", "-i", "-w", str(proc.pid)])
-            except Exception:  # noqa
-                pass
-        for line in iter_lines(proc):
-            m = SEG_RE.match(line)
-            with LOCK:
-                if m:
-                    start, end, txt = _ts(m.group(1)), _ts(m.group(2)), m.group(3)
-                    if j["status"] != "running":
-                        j["status"], j["status_text"], j["dl_pct"] = "running", M("st_running"), None
-                        j["t_first"] = time.time()
-                    j["pos"] = max(j["pos"], end)
-                    j["preview"].append(txt)
-                    del j["preview"][:-6]
-                    continue
-            dm = DL_RE.search(line)
-            if dm and ("iB" in line or "MB" in line or "GB" in line) and j["status"] != "running":
-                with LOCK:
-                    j["status"], j["dl_pct"] = "downloading", int(dm.group(1))
-                    j["status_text"] = M("st_download")
-                continue
-            if line.lower().startswith("detected language"):
-                with LOCK:
-                    j["status_text"] = M("st_lang", line.split(":", 1)[-1].strip())
-            _job_log(j, line)
-        rc = proc.wait()
-        if j.get("cancel"):
-            shutil.rmtree(out_dir, ignore_errors=True)
-            with LOCK:
-                j["status"], j["folder"] = "cancelled", None
-            return
-        if rc != 0:
-            shutil.rmtree(out_dir, ignore_errors=True)
-            raise UserError("err_whisper", rc)
-        for ext in (".json", ".tsv", ".vtt"):
-            p = os.path.join(out_dir, stem + ext)
-            if os.path.exists(p):
-                os.remove(p)
-        txt_path = os.path.join(out_dir, stem + ".txt")
-        if not os.path.exists(txt_path):
-            raise UserError("err_nooutput")
+        if up.get("audio", True):
+            txt_path = _whisper(j, up, out_dir, stem)
+            if txt_path is None:  # cancelled
+                return
+        else:  # video without an audio track: nothing to transcribe
+            txt_path = os.path.join(out_dir, stem + ".txt")
+            open(txt_path, "w", encoding="utf-8").close()
         with open(txt_path, encoding="utf-8") as f:
             raw = f.read()
         text, removed = raw, 0
@@ -705,7 +732,10 @@ def run_job(j, up):
                     f.write(text)
         if j.get("visual"):
             try:
-                j["visual_note"] = run_visual(j, up, out_dir, stem)
+                note = run_visual(j, up, out_dir, stem)
+                if not up.get("audio", True):
+                    note = M("note_noaudio") if note is None else M("join", M("note_noaudio"), note)
+                j["visual_note"] = note
             except Cancelled:
                 raise
             except Exception as e:  # noqa
@@ -723,6 +753,9 @@ def run_job(j, up):
                 j["status"], j["folder"] = "cancelled", None
             else:
                 j["status"], j["error"] = "error", (e.msg if isinstance(e, UserError) else str(e))
+                if out_dir:  # do not leave an empty/half-written output folder behind
+                    shutil.rmtree(out_dir, ignore_errors=True)
+                    j["folder"] = None
     finally:
         with LOCK:
             j["ended"] = j.get("ended") or time.time()
@@ -745,6 +778,8 @@ def start_job(uid, model, lang, clean, visual=False, ui="en"):
             raise UserError("err_badlang")
     if not check_requirements(ui)["ok"]:
         raise UserError("err_reqmissing")
+    if not up.get("audio", True) and not (visual and up.get("video")):
+        raise UserError("err_noaudio")
     j = dict(id=secrets.token_hex(4), upload_id=uid, status="starting", file=up["name"],
              model=model, lang=lang, ui=ui, clean=bool(clean), visual=bool(visual and up.get("video")),
              vis_pct=0.0, visual_note=None, started=time.time(), t_first=None,
@@ -813,7 +848,7 @@ def list_history(ui="en"):
         if not os.path.isdir(d):
             continue
         files = list_files(d)
-        txt = [f for f in files if f.endswith(".txt") and not f.endswith(".raw.txt")]
+        txt = [f for f in files if f.endswith(".txt") and not f.endswith((".raw.txt", ".ham.txt"))]
         if not txt:
             continue
         mt = max(os.path.getmtime(os.path.join(d, f)) for f in files)
@@ -928,7 +963,7 @@ class Handler(BaseHTTPRequestHandler):
             if not d or not os.path.isdir(d):
                 return self._err(M("out_nf"), 404)
             files = list_files(d)
-            txt = [f for f in files if f.endswith(".txt") and not f.endswith(".raw.txt")]
+            txt = [f for f in files if f.endswith(".txt") and not f.endswith((".raw.txt", ".ham.txt"))]
             text = ""
             if txt:
                 with open(os.path.join(d, txt[0]), encoding="utf-8") as f:
@@ -1023,15 +1058,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(M("up_fail", str(e)))
         ok, dur = probe(path)
         vid = ok and has_video(path)
+        aud = ok and has_audio(path)
         if not ok:
             shutil.rmtree(d, ignore_errors=True)
             return self._err(M("unreadable"))
         with LOCK:
-            UPLOAD_REG[uid] = dict(path=path, dir=d, name=name, size=length, duration=dur, video=vid,
+            UPLOAD_REG[uid] = dict(path=path, dir=d, name=name, size=length, duration=dur, video=vid, audio=aud,
                                    wave=None if shutil.which("ffmpeg") else "none")
         if shutil.which("ffmpeg"):
             threading.Thread(target=_wave_worker, args=(uid,), daemon=True).start()
-        return self._json(dict(id=uid, name=name, size=length, duration=dur, video=vid))
+        return self._json(dict(id=uid, name=name, size=length, duration=dur, video=vid, audio=aud))
 
 
 def _is_ours(port):
