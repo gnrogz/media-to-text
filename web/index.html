@@ -239,6 +239,15 @@ footer{border-top:1px solid var(--line);padding-top:20px;display:flex;justify-co
         <div class="wave" id="waveUp" aria-hidden="true"></div>
         <div class="upbar" id="upBarWrap"><i id="upBar"></i></div>
         <div class="hint" id="waveNote"></div>
+        <div class="note" id="visualRow" hidden>
+          <strong>Bu bir video.</strong> Sahneleri ve ekrandaki yazıyı da çıkarayım mı?
+          <label class="check" style="margin-top:10px">
+            <input type="checkbox" id="visual" checked>
+            <span>Görüntüyü de analiz et
+              <small id="visualHint"></small>
+            </span>
+          </label>
+        </div>
       </div>
 
       <div class="opts">
@@ -270,13 +279,6 @@ footer{border-top:1px solid var(--line);padding-top:20px;display:flex;justify-co
         <input type="checkbox" id="clean" checked>
         <span>Tekrarlayan satırları temizle
           <small>Ses net olmadığında çıkan “Altyazı M.K.” gibi satırları ve art arda dört kezden fazla tekrarlanan aynı satırları siler. Temizlenmemiş hali ayrıca kaydedilir.</small>
-        </span>
-      </label>
-
-      <label class="check" id="visualRow" hidden>
-        <input type="checkbox" id="visual" checked>
-        <span>Görüntüyü de analiz et
-          <small>Videodaki sahne değişimlerinden kare çıkarır, ekrandaki yazıları okur ve konuşmayla birleştirip zaman çizelgesi (.md) hazırlar. Süreyi biraz uzatır; yine tamamen bu bilgisayarda çalışır.</small>
         </span>
       </label>
 
@@ -388,7 +390,7 @@ buildWave($("#waveDecor"), DECOR);
 function setPill(el, kind, text){ el.className = "pill" + (kind ? " " + kind : ""); el.textContent = text; }
 
 function renderReq(d){
-  state.reqOk = d.ok; state.canInstall = d.can_install; state.ocrMissing = !!d.ocr_missing;
+  state.ocrOk = !!(d.items.find(i => i.id === "ocr") || {}).ok; state.reqOk = d.ok; state.canInstall = d.can_install; state.ocrMissing = !!d.ocr_missing;
   $("#reqList").innerHTML = d.items.map(it =>
     `<li>${it.ok ? ICON.ok : (it.optional ? ICON.opt : ICON.bad)}<span class="cname">${esc(it.name)}</span><span class="cdetail">${esc(it.detail || "")}</span></li>`).join("");
   setPill($("#reqPill"), d.ok ? "ok" : "bad", d.ok ? "Hazır" : "Eksik var");
@@ -443,6 +445,13 @@ const MODEL_HINT = {
 function updateHint(){ $("#modelHint").textContent = MODEL_HINT[$("#model").value] || ""; }
 $("#model").onchange = updateHint; updateHint();
 
+function updateVisualHint(){
+  const on = $("#visual").checked;
+  $("#visualHint").textContent = !on ? "Kapalı: yalnızca konuşma yazıya çevrilir, süre kısa kalır."
+    : "Sahne değişimlerinden kare çıkarır" + (state.ocrOk ? ", ekrandaki yazıları okur" : " (Tesseract kurulu değil, ekrandaki yazı okunmayacak; 1. adımdan kurabilirsin)")
+      + " ve konuşmayla birleştirip zaman çizelgesi (.md) hazırlar. Süreyi uzatır; yine tamamen bu bilgisayarda çalışır.";
+}
+$("#visual").onchange = updateVisualHint;
 function jobActive(){ return state.job && ACTIVE.includes(state.job.status); }
 function updateStart(){
   let why = "";
@@ -489,7 +498,7 @@ function uploadFile(file){
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch(e) {}
     if(xhr.status !== 200){ toast(data.error || "Dosya yüklenemedi."); showFileBox(false); updateStart(); return; }
     state.up = {id:data.id, name:data.name, size:data.size, duration:data.duration, bars:null, video:!!data.video};
-    $("#visualRow").hidden = !data.video;
+    $("#visualRow").hidden = !data.video; updateVisualHint();
     $("#upBarWrap").hidden = true;
     $("#fMeta").textContent = (data.video ? "Video, " : "Ses, ") + fmtSize(data.size) + (data.duration ? ", " + fmtDur(data.duration) : "");
     $("#waveNote").textContent = data.duration ? "Ses grafiği hazırlanıyor…" : "";
